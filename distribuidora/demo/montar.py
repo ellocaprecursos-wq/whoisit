@@ -15,9 +15,10 @@ from exemplo import carregar  # noqa: E402
 
 CSS = """
 .barra{position:sticky;top:0;z-index:9;height:52px;display:flex;gap:8px;align-items:center;padding:0 14px;background:#fff;border-bottom:1px solid var(--linha)}
-.barra button{min-height:38px;padding:5px 14px}.barra button[aria-current]{background:var(--marca);color:var(--sobre-marca)}.barra small{margin-left:auto;text-align:right;line-height:1.2}
+.barra button{white-space:nowrap;min-height:38px;padding:5px 14px}.barra button[aria-current]{background:var(--marca);color:var(--sobre-marca)}.barra small{margin-left:auto;text-align:right;line-height:1.2}
 #app{min-height:calc(100vh - 52px)}nav{top:52px;height:calc(100vh - 52px)}nav .fim{display:none}.conv{height:calc(100vh - 215px)}.loja{height:calc(100dvh - 52px)}
-@media(max-width:860px){nav{height:auto}.conv{height:calc(100dvh - 230px)}.barra small{font-size:12px}}
+@media(max-width:860px){nav{height:auto}.conv{height:calc(100dvh - 230px)}}
+@media(max-width:620px){.barra small{display:none}}
 """
 
 
