@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS produtos (
   modelos TEXT NOT NULL DEFAULT '', qualidade TEXT NOT NULL DEFAULT '',
   custo INTEGER NOT NULL DEFAULT 0 CHECK (custo >= 0),
   preco INTEGER NOT NULL CHECK (preco >= 0),
+  preco_atacado INTEGER NOT NULL DEFAULT 0, qtd_atacado INTEGER NOT NULL DEFAULT 0,
   estoque INTEGER NOT NULL DEFAULT 0 CHECK (estoque >= 0),
   minimo INTEGER NOT NULL DEFAULT 0, local TEXT NOT NULL DEFAULT '',
   foto TEXT NOT NULL DEFAULT '', ativo INTEGER NOT NULL DEFAULT 1, criado TEXT NOT NULL);
@@ -59,7 +60,7 @@ CREATE TABLE IF NOT EXISTS procuras (
 """
 
 PADROES = {
-    "empresa": "Fortte Distribuidora", "cor": "#25323d", "horario": "", "endereco": "", "entrega": "",
+    "empresa": "Fortte Distribuidora", "cor": "#1537c4", "meta": "0", "horario": "", "endereco": "", "entrega": "",
     "pagamento": "", "garantia": "", "wa_token": "", "wa_numero_id": "",
     "wa_verificacao": "", "wa_segredo": "", "wa_versao": "v24.0", "wa_limite": "1000",
 }
@@ -99,6 +100,10 @@ def preparar():
     (PASTA / "fotos").mkdir(parents=True, exist_ok=True)
     con = abrir()
     con.executescript(ESQUEMA)
+    colunas = {r["name"] for r in con.execute("PRAGMA table_info(produtos)")}
+    for nova in ("preco_atacado", "qtd_atacado"):       # bancos criados antes do preço de atacado
+        if nova not in colunas:
+            con.execute(f"ALTER TABLE produtos ADD COLUMN {nova} INTEGER NOT NULL DEFAULT 0")
     con.close()
 
 
@@ -187,6 +192,12 @@ def telefone(valor):
     return "55" + d if len(d) in (10, 11) else d
 
 
+def preco_para(produto, qtd):
+    """Preço unitário conforme a quantidade: atacado quando atinge o mínimo cadastrado."""
+    tem = produto["preco_atacado"] and produto["qtd_atacado"] and qtd >= produto["qtd_atacado"]
+    return produto["preco_atacado"] if tem else produto["preco"]
+
+
 # ---------------------------------------------------------------- estoque
 
 def movimentar(con, produto_id, tipo, qtd, motivo=""):
@@ -209,17 +220,20 @@ def salvar_produto(con, d, produto_id=None):
     preco = centavos(d.get("preco"))
     if preco <= 0:
         raise Erro("Informe o preço de venda.")
+    atacado, a_partir = centavos(d.get("preco_atacado")), inteiro(d.get("qtd_atacado"), "Quantidade do atacado")
+    if bool(atacado) != bool(a_partir) or atacado > preco or a_partir == 1:
+        raise Erro("Atacado: informe o preço (menor que o normal) e a quantidade mínima (2 ou mais), ou deixe os dois vazios.")
     valores = [codigo, nome] + [str(d.get(c) or "").strip() for c in
                                 ("categoria", "marca", "modelos", "qualidade", "local")]
-    valores += [centavos(d.get("custo")), preco, inteiro(d.get("minimo"), "Estoque mínimo")]
+    valores += [centavos(d.get("custo")), preco, inteiro(d.get("minimo"), "Estoque mínimo"), atacado, a_partir]
     try:
         if produto_id:
             con.execute("UPDATE produtos SET codigo=?, nome=?, categoria=?, marca=?, modelos=?, qualidade=?, "
-                        "local=?, custo=?, preco=?, minimo=?, ativo=1 WHERE id=?", (*valores, produto_id))
+                        "local=?, custo=?, preco=?, minimo=?, preco_atacado=?, qtd_atacado=?, ativo=1 WHERE id=?", (*valores, produto_id))
         else:
             produto_id = con.execute(
                 "INSERT INTO produtos (codigo, nome, categoria, marca, modelos, qualidade, local, custo, preco, "
-                "minimo, criado) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (*valores, agora())).lastrowid
+                "minimo, preco_atacado, qtd_atacado, criado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (*valores, agora())).lastrowid
             inicial = inteiro(d.get("estoque"), "Estoque")
             if inicial:
                 movimentar(con, produto_id, "entrada", inicial, "Estoque inicial")
@@ -257,7 +271,8 @@ def criar_pedido(con, itens, cliente_id=None, conversa_id=None):
     prontos = []
     for pid, qtd in itens.items():
         p = um(con, "SELECT * FROM produtos WHERE id = ? AND ativo = 1", (int(pid),), "Produto indisponível.")
-        prontos.append((p["id"], p["nome"], inteiro(qtd, minimo=1), p["preco"]))
+        qtd = inteiro(qtd, minimo=1)
+        prontos.append((p["id"], p["nome"], qtd, preco_para(p, qtd)))
     total = sum(q * preco for _, _, q, preco in prontos)
     pedido = con.execute("INSERT INTO pedidos (cliente_id, conversa_id, total, criado) VALUES (?,?,?,?)",
                          (cliente_id, conversa_id, total, agora())).lastrowid

@@ -7,7 +7,11 @@ const hora = s => s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11, 16);
 const mesCurto = m => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][m.slice(5) - 1] + '/' + m.slice(2, 4);
 const ETAPAS = {novo: 'Novo contato', contato: 'Em conversa', proposta: 'Proposta enviada', cliente: 'Cliente', perdido: 'Perdido'};
 const TELAS = {inicio: 'Início', conversas: 'Conversas', produtos: 'Produtos e estoque', pedidos: 'Pedidos', clientes: 'Clientes e projeção', ajustes: 'Ajustes'};
-let tela = 'inicio', aberta = null, relogio, exemplo = false;
+const ICONES = {inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', conversas: 'M4 4h16v12H10l-6 4z', produtos: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', pedidos: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', clientes: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M22 21c0-3-1-5-4-6', ajustes: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5'};
+const icone = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`;
+const saldo = p => `<span class="etq ${!p.estoque ? 'ru' : p.estoque <= p.minimo ? 'av' : 'ok'}">${!p.estoque ? 'Zerado' : p.estoque + ' un.' + (p.estoque <= p.minimo ? ' · repor' : '')}</span>`;
+const zap = (c, texto) => c.telefone ? `<a class="bt" target="_blank" rel="noopener" href="https://wa.me/${exemplo ? '' : esc(c.telefone)}?text=${encodeURIComponent(texto)}">Chamar</a>` : '';
+let verProdutos = 'fotos', tela = 'inicio', aberta = null, relogio, exemplo = false;
 
 async function api(caminho, corpo) {
   let r;
@@ -47,6 +51,7 @@ const tabela = (cab, linhas, vazio) => linhas.length ? `<div class="rolar"><tabl
 const topo = (titulo, acoes = '') => `${exemplo ? '<div class="faixa">Modo exemplo: produtos, preços e clientes são fictícios.</div>' : ''}<div class="topo"><h1>${titulo}</h1><div class="acoes">${acoes}</div></div>`;
 
 async function ir(nome) {
+  if (nome !== tela) scrollTo(0, 0);
   tela = nome; $$('nav button[data-t]').forEach(b => b.toggleAttribute('aria-current', b.dataset.t === nome));
   try { await desenhar[nome](); } catch (e) { if (!$('#app').hidden) avisar(e.message); }
   avisos();
@@ -61,34 +66,49 @@ async function avisos() {
 const desenhar = {
   async inicio() {
     const r = await api('resumo'), w = r.whatsapp;
-    const c = (t, v, s = '') => `<div class="cartao"><small>${t}</small><strong>${v}</strong><small>${s}</small></div>`;
-    $('#tela').innerHTML = topo('Início', '<button class="p" id="venda">Nova venda</button>') + `<div class="numeros">
-      ${c('Vendas no mês', rs(r.faturado), `${r.vendas} pedidos`)}${c('Margem no mês', rs(r.margem), 'preço menos custo atual')}
-      ${c('Pedidos a confirmar', r.pendentes)}${c('Clientes esperando você', r.aguardando)}
-      ${c('Clientes novos no mês', r.novos)}${c('Estoque parado', rs(r.estoque_custo), 'a preço de custo')}</div>
+    const dif = r.mes_anterior ? Math.round((r.faturado / r.mes_anterior - 1) * 100) : null, pct = r.meta ? Math.round(r.faturado / r.meta * 100) : 0;
+    const c = (t, v, destino, sub = '', al = '') => `<button data-ir="${destino}" class="${al && v ? 'al' : ''}"><small>${t}</small><strong>${v}</strong><small>${sub}</small></button>`;
+    const rank = (l, comFoto) => { const max = Math.max(...l.map(x => x.total)); return l.map(x => `<div class="rk ${comFoto ? '' : 's'}">${comFoto ? foto(x, 'mini') : ''}<div>${esc(x.nome)}<div class="tr"><i style="width:${x.total / max * 100}%"></i></div></div><div class="n"><b>${rs(x.total)}</b><br><small>${x.qtd} un.</small></div></div>`).join('') || '<p class="f">Aparece após a primeira venda confirmada.</p>'; };
+    $('#tela').innerHTML = topo('Início', '<button class="p" id="venda">Nova venda</button>') + `<section class="vendas"><div class="esq"><small>Vendas confirmadas no mês</small><div class="valor">${rs(r.faturado)}</div>
+      <div>${dif === null ? `${r.vendas} pedidos` : `<b>${dif >= 0 ? '▲' : '▼'} ${Math.abs(dif)}%</b> em relação ao mesmo período do mês passado`}</div>
+      ${r.meta ? `<div class="barra-meta"><i style="width:${Math.min(100, pct)}%"></i></div><small>${pct}% da meta de ${rs(r.meta)}</small>` : '<p><small>Defina uma meta mensal em Ajustes para acompanhar aqui.</small></p>'}</div><div id="diario"></div></section>
+      <div class="numeros">${c('Pedidos a confirmar', r.pendentes, 'pedidos', 'aguardando você')}${c('Clientes esperando', r.aguardando, 'conversas', 'com atendente', 1)}${c('Valor médio do pedido', rs(r.vendas ? r.faturado / r.vendas : 0), 'pedidos', `${r.vendas} vendas no mês`)}${c('Margem no mês', rs(r.margem), 'pedidos', 'preço menos custo atual')}${c('Clientes novos no mês', r.novos, 'clientes', 'primeira compra')}</div>
       ${w.ativo && +w.limite && w.enviadas >= w.limite * .8 ? `<div class="faixa">WhatsApp: ${w.enviadas} de ${esc(w.limite)} mensagens no mês. Ao chegar no limite, o robô para e as conversas ficam com você.</div>` : ''}
-      <div class="dois"><section class="cartao"><h2>O que repor</h2>${tabela('<th></th><th>Peça</th><th class="n">Estoque</th><th class="n">Vendidos em 30 dias</th><th class="n">Comprar</th>',
-        r.reposicao.map(p => `<tr><td>${foto(p, 'mini')}</td><td>${esc(p.nome)}<br><small>${esc(p.codigo)}</small></td><td class="n">${p.estoque ? p.estoque : '<span class="etq ru">Zerado</span>'}</td><td class="n">${p.vendidos30}</td><td class="n"><b>${p.sugestao}</b></td></tr>`), 'Nada para repor agora.')}
+      <div class="dois"><div class="pilha"><section class="cartao"><h2>O que comprar para repor</h2>${tabela('<th></th><th>Peça</th><th class="n">Estoque</th><th class="n">Vendas 30 dias</th><th class="n">Comprar</th>',
+        r.reposicao.slice(0, 8).map(p => `<tr><td>${foto(p, 'mini')}</td><td>${esc(p.nome)}<br><small>${esc(p.codigo)}</small></td><td class="n">${p.estoque ? p.estoque : '<span class="etq ru">Zerado</span>'}</td><td class="n">${p.vendidos30}</td><td class="n"><b>${p.sugestao}</b></td></tr>`), 'Nada para repor agora.')}
         <small>Sugestão = vendas de 30 dias + estoque mínimo − estoque atual.</small></section>
-      <section class="cartao"><h2>Procuraram e não levaram</h2>${tabela('<th>Peça</th><th class="n">Vezes</th>',
-        r.procuras.map(p => `<tr><td>${esc(p.termo)}<br><small>${esc(p.motivo)}</small></td><td class="n">${p.vezes}</td></tr>`), 'Aqui aparecem as peças pedidas ao robô que faltaram nos últimos 30 dias.')}</section></div>`;
+      <section class="cartao"><h2>Pediram e você não tinha</h2>${tabela('<th>Peça</th><th>Motivo</th><th class="n">Vezes</th>',
+        r.procuras.map(p => `<tr><td>${esc(p.termo)}</td><td><small>${esc(p.motivo)}</small></td><td class="n"><b>${p.vezes}</b></td></tr>`), 'Aqui aparecem as peças pedidas ao robô que faltaram nos últimos 30 dias.')}</section></div>
+      <div class="pilha"><section class="cartao"><h2>Mais vendidos em 30 dias</h2>${rank(r.mais_vendidos, 1)}</section><section class="cartao"><h2>Vendas por categoria</h2>${rank(r.categorias)}<small>Dinheiro parado em estoque: ${rs(r.estoque_custo)}, a preço de custo.</small></section></div></div>`;
+    diario($('#diario'), r.dias);
+    $$('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
     $('#venda').onclick = tentar(novaVenda);
   },
 
   async produtos() {
     const lista = await api('produtos');
     $('#tela').innerHTML = topo('Produtos e estoque', '<button id="imp">Importar planilha</button><button id="exp">Baixar planilha</button><button class="p" id="novo">Novo produto</button>') +
-      `<div class="cartao"><input id="busca" type="search" placeholder="Buscar por nome, código ou modelo" aria-label="Buscar produto"></div><div class="grade" id="grade"></div>`;
+      `<div class="filtros"><input id="busca" type="search" placeholder="Buscar por nome, código ou modelo" aria-label="Buscar produto"><select id="cat" aria-label="Categoria"><option value="">Todas as categorias</option>${[...new Set(lista.map(p => p.categoria).filter(Boolean))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select>
+      <div class="seg" id="sit"><button data-s="" aria-pressed="true">Todos</button><button data-s="repor" aria-pressed="false">Repor</button><button data-s="zero" aria-pressed="false">Zerados</button></div><div class="seg" id="modo-ver"><button data-s="fotos">Fotos</button><button data-s="lista">Lista</button></div></div><p class="f" id="conta" role="status"></p><div id="grade"></div>`;
+    let sit = '';
+    const margem = p => p.custo ? Math.round((p.preco - p.custo) / p.preco * 100) + '%' : '';
     const pintar = () => {
-      const q = $('#busca').value.toLowerCase().split(/\s+/);
-      const v = lista.filter(p => { const t = `${p.nome} ${p.codigo} ${p.modelos} ${p.marca} ${p.categoria}`.toLowerCase(); return q.every(x => t.includes(x)); });
-      $('#grade').innerHTML = v.map(p => `<article class="cartao prod">${foto(p, 'foto')}<div><strong>${esc(p.nome)}</strong><small>${esc(p.codigo)}${p.local ? ' · ' + esc(p.local) : ''}</small>
-        <span class="preco">${rs(p.preco)}</span><span><span class="etq ${!p.estoque ? 'ru' : p.estoque <= p.minimo ? 'av' : 'ok'}">${!p.estoque ? 'Zerado' : p.estoque + ' un.' + (p.estoque <= p.minimo ? ' · repor' : '')}</span></span>
-        <div class="acoes"><button data-m="${p.id}">Estoque</button><button data-e="${p.id}">Editar</button></div></div></article>`).join('') || '<p class="f">Nenhum produto encontrado.</p>';
+      const q = $('#busca').value.toLowerCase().split(/\s+/), cat = $('#cat').value;
+      const v = lista.filter(p => { const t = `${p.nome} ${p.codigo} ${p.modelos} ${p.marca} ${p.categoria}`.toLowerCase(); return q.every(x => t.includes(x)) && (!cat || p.categoria === cat) && (!sit || (sit === 'zero' ? !p.estoque : p.estoque <= p.minimo)); });
+      const bts = p => `<div class="acoes"><button data-m="${p.id}">Estoque</button><button data-e="${p.id}">Editar</button></div>`;
+      $$('#modo-ver button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === verProdutos));
+      $('#conta').textContent = `${v.length} produtos · ${v.reduce((s, p) => s + p.estoque, 0)} unidades · ${rs(v.reduce((s, p) => s + p.estoque * p.custo, 0))} em custo`;
+      $('#grade').className = verProdutos === 'fotos' ? 'grade' : 'cartao';
+      $('#grade').innerHTML = !v.length ? '<p class="f">Nenhum produto encontrado.</p>' : verProdutos === 'fotos' ? v.map(p => `<article class="prod">${foto(p, 'foto')}${saldo(p)}<div><strong>${esc(p.nome)}</strong><small>${esc(p.codigo)}${p.local ? ' · ' + esc(p.local) : ''}</small>
+        <span class="preco">${rs(p.preco)}</span>${p.preco_atacado ? `<span class="atac">${rs(p.preco_atacado)} a partir de ${p.qtd_atacado} un.</span>` : ''}${margem(p) ? `<small>Margem ${margem(p)}</small>` : ''}${bts(p)}</div></article>`).join('')
+        : tabela('<th></th><th>Produto</th><th>Local</th><th class="n">Custo</th><th class="n">Preço</th><th class="n">Atacado</th><th class="n">Margem</th><th>Estoque</th><th></th>', v.map(p => `<tr><td>${foto(p, 'mini')}</td><td>${esc(p.nome)}<br><small>${esc(p.codigo)}</small></td><td>${esc(p.local)}</td><td class="n">${rs(p.custo)}</td><td class="n"><b>${rs(p.preco)}</b></td><td class="n">${p.preco_atacado ? `${rs(p.preco_atacado)}<br><small>${p.qtd_atacado}+ un.</small>` : ''}</td><td class="n">${margem(p)}</td><td>${saldo(p)}</td><td>${bts(p)}</td></tr>`));
       $$('[data-e]').forEach(b => b.onclick = () => editarProduto(lista.find(p => p.id == b.dataset.e)));
       $$('[data-m]').forEach(b => b.onclick = tentar(() => mexerEstoque(lista.find(p => p.id == b.dataset.m))));
     };
-    $('#busca').oninput = pintar; pintar();
+    $('#busca').oninput = $('#cat').onchange = pintar;
+    $$('#sit button').forEach(b => b.onclick = () => { sit = b.dataset.s; $$('#sit button').forEach(x => x.setAttribute('aria-pressed', x === b)); pintar(); });
+    $$('#modo-ver button').forEach(b => b.onclick = () => { verProdutos = b.dataset.s; pintar(); });
+    pintar();
     $('#novo').onclick = () => editarProduto();
     $('#exp').onclick = () => location.href = '/api/produtos.csv';
     $('#imp').onclick = importar;
@@ -110,15 +130,20 @@ const desenhar = {
     const hoje = new Date(Date.now() - 108e5).toISOString().slice(0, 10), limite = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
     const retomar = lista.filter(c => c.etapa !== 'perdido' && ((c.proximo_contato && c.proximo_contato <= hoje) || (c.ultima && c.ultima < limite)));
     $('#tela').innerHTML = topo('Clientes e projeção', '<button class="p" id="novo">Novo contato</button>') + `<div class="dois"><section class="cartao"><h2>Novos clientes por mês</h2><div id="graf"></div></section>
-      <section class="cartao"><h2>Quem chamar agora</h2>${tabela('<th>Cliente</th><th>Motivo</th>', retomar.slice(0, 8).map(c => `<tr><td><button data-c="${c.id}">${esc(c.nome)}</button></td><td><small>${c.proximo_contato && c.proximo_contato <= hoje ? 'Retorno marcado para ' + data(c.proximo_contato) : 'Última compra em ' + data(c.ultima)}</small></td></tr>`), 'Ninguém pendente. Aqui aparecem retornos marcados e clientes sem comprar há 45 dias.')}</section></div>
-      <h2>Funil de vendas</h2><div class="funil">${Object.entries(ETAPAS).map(([e, t]) => { const g = lista.filter(c => c.etapa === e); return `<div><h3>${t}<span>${g.length}</span></h3>${g.slice(0, 50).map(c => `<button data-c="${c.id}">${esc(c.nome)}<small>${esc([c.cidade, c.origem].filter(Boolean).join(' · '))}</small>${c.total ? `<small>${rs(c.total)} em ${c.compras} compra(s)</small>` : ''}</button>`).join('')}${g.length > 50 ? `<small>e mais ${g.length - 50}</small>` : ''}</div>`; }).join('')}</div>`;
+      <section class="cartao"><h2>Quem chamar agora</h2>${tabela('<th>Cliente</th><th></th>', retomar.slice(0, 6).map(c => `<tr><td><b>${esc(c.nome)}</b><br><small>${c.proximo_contato && c.proximo_contato <= hoje ? 'Retorno marcado para ' + data(c.proximo_contato) : 'Última compra em ' + data(c.ultima)}</small></td><td><div class="acoes" style="justify-content:flex-end">${zap(c, c.ultima ? 'Olá! Faz um tempo que você não compra com a gente. Precisa repor alguma peça esta semana?' : 'Olá! Combinei de falar com você sobre as peças. Posso ajudar com algum modelo?')}<button data-c="${c.id}">Abrir</button></div></td></tr>`), 'Ninguém pendente. Aqui aparecem retornos marcados e clientes sem comprar há 45 dias.')}</section></div>
+      <h2>Funil de vendas <small style="font-weight:400">Arraste o cartão para mudar de etapa, ou toque para editar.</small></h2><div class="funil">${Object.entries(ETAPAS).map(([e, t]) => { const g = lista.filter(c => c.etapa === e); return `<div data-etapa="${e}"><h3>${t}<span>${g.length}</span></h3>${g.slice(0, 50).map(c => `<button draggable="true" data-c="${c.id}">${esc(c.nome)}<small>${esc([c.cidade, c.origem].filter(Boolean).join(' · '))}</small>${c.total ? `<small>${rs(c.total)} em ${c.compras} compra(s)</small>` : ''}</button>`).join('')}${g.length > 50 ? `<small>e mais ${g.length - 50}</small>` : ''}</div>`; }).join('')}</div>`;
     grafico($('#graf'), p);
+    $$('[draggable]').forEach(b => b.ondragstart = e => e.dataTransfer.setData('text/plain', b.dataset.c));
+    $$('[data-etapa]').forEach(q => {
+      q.ondragover = e => { e.preventDefault(); q.classList.add('sobre'); }; q.ondragleave = () => q.classList.remove('sobre');
+      q.ondrop = tentar(async e => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (/^\d+$/.test(id)) { await api(`clientes/${id}/etapa`, {etapa: q.dataset.etapa}); await ir('clientes'); } });
+    });
     $('#novo').onclick = () => editarCliente();
     $$('[data-c]').forEach(b => b.onclick = () => editarCliente(lista.find(c => c.id == b.dataset.c)));
   },
 
   async conversas() {
-    $('#tela').innerHTML = topo('Conversas', '<button id="abrirloja">Abrir chat do cliente</button>') + '<div class="cartao conv"><div class="lista"></div><div class="papo"><p class="f" style="padding:20px">Escolha uma conversa.</p></div></div>';
+    $('#tela').innerHTML = topo('Conversas', '<button id="abrirloja">Ver loja do cliente</button>') + '<div class="cartao conv"><div class="lista"></div><div class="papo"><p class="f" style="padding:20px">Escolha uma conversa.</p></div></div>';
     $('#abrirloja').onclick = () => open('/loja');
     await listarConversas(); if (aberta) await abrirConversa(aberta);
   },
@@ -126,8 +151,8 @@ const desenhar = {
   async ajustes() {
     const c = await api('ajustes');
     const area = (t, n, ex) => `<label class="t">${t}<textarea name="${n}" rows="2" placeholder="${ex}">${esc(c[n])}</textarea></label>`;
-    $('#tela').innerHTML = topo('Ajustes') + `<form class="cartao" id="fa"><h2>Empresa e respostas do robô</h2><p class="f">Se um assunto ficar em branco, o robô chama um atendente.</p><div class="campos">${campo('Nome da empresa', 'empresa', c.empresa, 'required')}${campo('Cor da marca', 'cor', c.cor, 'type="color"')}
-      <label class="t">Logo (PNG com fundo transparente fica melhor)<input type="file" id="logo" accept="image/*"></label>
+    $('#tela').innerHTML = topo('Ajustes') + `<form class="cartao" id="fa"><h2>Empresa e respostas do robô</h2><p class="f">Se um assunto ficar em branco, o robô chama um atendente.</p><div class="campos">${campo('Nome da empresa', 'empresa', c.empresa, 'required', 't')}${campo('Cor da marca', 'cor', c.cor, 'type="color"')}${campo('Meta de vendas por mês', 'meta', +c.meta ? num(c.meta) : '', 'inputmode="decimal" placeholder="50.000,00"')}
+      <label>Logo (de preferência PNG com fundo transparente)<input type="file" id="logo" accept="image/*"></label>
       ${area('Horário de atendimento', 'horario', 'Atendemos de segunda a sexta, das 9h às 18h.')}${area('Endereço e retirada', 'endereco', 'Onde fica e como retirar.')}${area('Entrega e frete', 'entrega', 'Regiões, prazo e valor.')}${area('Pagamento', 'pagamento', 'Formas aceitas.')}${area('Garantia e trocas', 'garantia', 'Prazo e condições.')}</div>
       <h2>WhatsApp oficial (Meta)</h2><p class="f">O passo a passo está no arquivo LEIA-ME. Endereço para o webhook: <b>https://seu-endereço/webhook</b></p><div class="campos">
       ${campo('ID do número de telefone', 'wa_numero_id', c.wa_numero_id, 'inputmode="numeric"')}${campo('Palavra de verificação (você inventa)', 'wa_verificacao', c.wa_verificacao)}
@@ -159,6 +184,7 @@ function editarProduto(p = {}) {
     ${campo('Código', 'codigo', p.codigo, 'required')}${campo('Categoria', 'categoria', p.categoria, 'placeholder="Tela, Bateria, Conector" list="cats"')}${campo('Marca', 'marca', p.marca, 'placeholder="Apple"')}${campo('Qualidade', 'qualidade', p.qualidade, 'placeholder="Incell, OLED, Original"')}
     ${campo('Modelos compatíveis, separados por vírgula', 'modelos', p.modelos, 'placeholder="iPhone 11"', 't')}
     ${campo('Preço de venda', 'preco', p.id ? num(p.preco) : '', 'required inputmode="decimal" placeholder="120,00"')}${campo('Custo', 'custo', p.id ? num(p.custo) : '', 'inputmode="decimal"')}
+    ${campo('Preço de atacado (opcional)', 'preco_atacado', p.preco_atacado ? num(p.preco_atacado) : '', 'inputmode="decimal"')}${campo('Atacado a partir de quantas unidades', 'qtd_atacado', p.qtd_atacado || '', 'type="number" min="2"')}
     ${p.id ? '' : campo('Estoque inicial', 'estoque', '', 'type="number" min="0"')}${campo('Estoque mínimo', 'minimo', p.minimo, 'type="number" min="0"')}${campo('Local na prateleira', 'local', p.local)}
     <label class="t">Foto<input type="file" name="arquivo" accept="image/*"></label><img id="previa" alt="Prévia da foto" class="t" style="max-width:200px;border-radius:8px" ${p.foto ? `src="/fotos/${esc(p.foto)}"` : 'hidden'}></div>
     <datalist id="cats"><option>Tela<option>Bateria<option>Conector<option>Câmera<option>Tampa<option>Flex<option>Alto-falante<option>Ferramenta</datalist>`,
@@ -178,7 +204,7 @@ async function mexerEstoque(p) {
 }
 function importar() {
   formulario(`<h2>Importar planilha</h2><p>No Google Planilhas, use Arquivo, Fazer download, CSV. A primeira linha precisa ter estes títulos:</p>
-    <p><b>codigo, nome, categoria, marca, modelos, qualidade, custo, preco, estoque, minimo, local</b></p><p class="f">Só codigo, nome e preco são obrigatórios. Código que já existe é atualizado, inclusive o estoque se a coluna estiver preenchida.</p>
+    <p><b>codigo, nome, categoria, marca, modelos, qualidade, custo, preco, preco_atacado, qtd_atacado, estoque, minimo, local</b></p><p class="f">Só codigo, nome e preco são obrigatórios. Código que já existe é atualizado, inclusive o estoque se a coluna estiver preenchida.</p>
     <label>Arquivo CSV<input type="file" name="arquivo" accept=".csv,text/csv" required></label>`, async d => {
     const b = await d.arquivo.arrayBuffer(); let csv;
     try { csv = new TextDecoder('utf-8', {fatal: true}).decode(b); } catch { csv = new TextDecoder('windows-1252').decode(b); }
@@ -188,6 +214,7 @@ function importar() {
 }
 
 // ---------------------------------------------------------------- vendas e clientes
+const precoPara = (p, q) => p.preco_atacado && q >= p.qtd_atacado ? p.preco_atacado : p.preco;
 async function novaVenda() {
   const [ps, cs] = await Promise.all([api('produtos'), api('clientes')]), disp = ps.filter(p => p.estoque);
   if (!disp.length) throw new Error('Cadastre produtos com estoque antes de vender.');
@@ -196,7 +223,7 @@ async function novaVenda() {
     <label><input type="checkbox" name="confirmar" checked> Confirmar agora e baixar do estoque</label>`,
     d => api('pedidos', {cliente_id: +d.cliente_id || null, confirmar: !!d.confirmar, itens: itens()}));
   const itens = () => $$('.item', f).map(i => ({produto_id: $('.pr', i).value, qtd: $('.qt', i).value})).filter(i => i.produto_id);
-  f.oninput = () => $('#tot').textContent = rs(itens().reduce((s, i) => s + i.qtd * disp.find(p => p.id == i.produto_id).preco, 0));
+  f.oninput = () => $('#tot').textContent = rs(itens().reduce((s, i) => s + i.qtd * precoPara(disp.find(p => p.id == i.produto_id), i.qtd), 0));
   $('#mais').onclick = () => $('#itens').insertAdjacentHTML('beforeend', linha());
 }
 function editarCliente(c = {}) {
@@ -209,15 +236,25 @@ function editarCliente(c = {}) {
     b.onclick = () => confirmar(`Excluir ${c.nome}? Os dados e as conversas são apagados. Os pedidos ficam sem nome.`, 'Excluir', () => api(`clientes/${c.id}/excluir`, {}));
   }
 }
+function diario(alvo, dias) {
+  const L = 760, A = 210, max = Math.max(...dias.map(d => d.total), 1), x = i => 8 + i * (L - 16) / (dias.length - 1), y = v => A - 26 - v / max * (A - 62);
+  const pts = dias.map((d, i) => `${x(i)},${y(d.total)}`), pico = dias.findIndex(d => d.total === max), dm = d => d.slice(8) + '/' + d.slice(5, 7);
+  alvo.innerHTML = `<small>Vendas por dia, últimos 30 dias</small><div class="graf"><svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Vendas por dia nos últimos 30 dias"><polygon points="${x(0)},${A - 26} ${pts.join(' ')} ${x(29)},${A - 26}" fill="currentColor" opacity=".16"/><polyline points="${pts.join(' ')}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dias[pico].total ? `<circle cx="${x(pico)}" cy="${y(max)}" r="5" fill="currentColor"/><text x="${Math.min(L - 70, Math.max(70, x(pico)))}" y="${y(max) - 13}" text-anchor="middle" style="font-size:14px;font-weight:700;opacity:1">${rs(max)}</text>` : ''}
+    ${[0, 10, 20, 29].map(i => `<text x="${x(i)}" y="${A - 6}" text-anchor="${i ? i === 29 ? 'end' : 'middle' : 'start'}">${dm(dias[i].dia)}</text>`).join('')}<line id="mira" y1="20" y2="${A - 26}" stroke="currentColor" opacity=".6" visibility="hidden"/></svg><div class="dica" hidden></div></div>`;
+  const g = $('.graf', alvo), dica = $('.dica', alvo), mira = $('#mira', alvo);
+  g.onpointermove = e => { const k = g.clientWidth / L, i = Math.max(0, Math.min(29, Math.round(((e.clientX - g.getBoundingClientRect().left) / k - 8) / ((L - 16) / 29)))); mira.setAttribute('x1', x(i)); mira.setAttribute('x2', x(i)); mira.setAttribute('visibility', 'visible'); dica.textContent = `${dm(dias[i].dia)}: ${rs(dias[i].total)}`; dica.hidden = false; const m = dica.offsetWidth / 2; dica.style.left = Math.min(g.clientWidth - m, Math.max(m, x(i) * k)) + 'px'; dica.style.top = y(dias[i].total) * k - 6 + 'px'; };
+  g.onpointerleave = () => { dica.hidden = true; mira.setAttribute('visibility', 'hidden'); };
+}
 function grafico(alvo, p) {
   if (!p.projecao) {
     alvo.innerHTML = `<p>Neste mês: <b>${p.atual}</b></p><p class="f">A projeção aparece após 3 meses completos de histórico. Até agora há ${p.historico.length}.</p>`; return;
   }
   const d = [...p.historico.slice(-9).map(h => ({mes: h.mes, v: h.novos, dica: `${h.novos} novos clientes`})), ...p.projecao.map(x => ({mes: x.mes, v: x.esperado, proj: 1, dica: `Projeção: ${x.esperado} (entre ${x.minimo} e ${x.maximo})`}))];
   const L = 640, A = 230, passo = Math.max(1, Math.ceil(Math.max(...d.map(x => x.v), 1) / 4)), topo = passo * 4, w = (L - 34) / d.length, y = v => A - 24 - v / topo * (A - 46);
-  alvo.innerHTML = `<div class="leg"><span><i style="background:var(--serie)"></i>Realizado</span><span><i style="background:var(--serie-clara)"></i>Projeção</span></div><div class="graf"><svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Novos clientes por mês, realizado e projeção">
+  alvo.innerHTML = `<div class="leg"><span><i style="background:var(--marca-texto)"></i>Realizado</span><span><i style="background:var(--proj)"></i>Projeção</span></div><div class="graf"><svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Novos clientes por mês, realizado e projeção">
     ${[0, 1, 2, 3, 4].map(i => `<line x1="30" x2="${L}" y1="${y(i * passo)}" y2="${y(i * passo)}" stroke="var(--linha)"/><text x="24" y="${y(i * passo) + 4}" text-anchor="end">${i * passo}</text>`).join('')}
-    ${d.map((x, i) => { const cx = 34 + w * (i + .5), t = y(x.v), b = y(0), r = Math.min(4, b - t); return `<g data-i="${i}"><rect x="${cx - w / 2}" y="0" width="${w}" height="${A}" fill="transparent"/>${x.v ? `<path d="M${cx - 12} ${b}V${t + r}q0-${r} ${r}-${r}h${24 - 2 * r}q${r} 0 ${r} ${r}V${b}z" fill="var(--serie${x.proj ? '-clara' : ''})"/>` : ''}${x.proj || i === p.historico.slice(-9).length - 1 ? `<text class="v" x="${cx}" y="${t - 6}" text-anchor="middle">${x.v}</text>` : ''}<text x="${cx}" y="${A - 6}" text-anchor="middle">${mesCurto(x.mes)}</text></g>`; }).join('')}</svg><div class="dica" hidden></div></div>
+    ${d.map((x, i) => { const cx = 34 + w * (i + .5), t = y(x.v), b = y(0), r = Math.min(4, b - t); return `<g data-i="${i}"><rect x="${cx - w / 2}" y="0" width="${w}" height="${A}" fill="transparent"/>${x.v ? `<path d="M${cx - 12} ${b}V${t + r}q0-${r} ${r}-${r}h${24 - 2 * r}q${r} 0 ${r} ${r}V${b}z" fill="var(${x.proj ? '--proj' : '--marca-texto'})"/>` : ''}${x.proj || i === p.historico.slice(-9).length - 1 ? `<text class="v" x="${cx}" y="${t - 6}" text-anchor="middle">${x.v}</text>` : ''}<text x="${cx}" y="${A - 6}" text-anchor="middle">${mesCurto(x.mes)}</text></g>`; }).join('')}</svg><div class="dica" hidden></div></div>
     <p>Neste mês já entraram <b>${p.atual}</b>. Projeção para o mês inteiro: <b>${p.projecao[0].esperado}</b>.</p>
     ${p.do_funil !== null ? `<p>Há ${p.abertos} contatos em aberto. Com a sua taxa de fechamento (${Math.round(p.taxa * 100)}%), cerca de <b>${p.do_funil}</b> devem virar clientes.</p>` : '<p class="f">A estimativa pelo funil aparece com 10 contatos já fechados ou perdidos.</p>'}
     <details><summary>Ver em tabela</summary>${tabela('<th>Mês</th><th class="n">Novos</th>', d.map(x => `<tr><td>${mesCurto(x.mes)}</td><td class="n">${x.dica}</td></tr>`))}</details><small>Estimativa pela tendência dos últimos 6 meses. Não considera sazonalidade nem campanhas.</small>`;
@@ -230,7 +267,7 @@ let listaConv = [], marca = '';
 async function listarConversas() {
   listaConv = await api('conversas');
   if (tela !== 'conversas') return;
-  $('.lista').innerHTML = listaConv.map(c => `<button data-v="${c.id}" ${c.id === aberta ? 'aria-current="true"' : ''}><span><b>${esc(c.nome)}</b>${c.nao_lidas ? `<i class="etq av">${c.nao_lidas}</i>` : ''}</span><small>${esc(c.ultima)}</small><small>${c.canal === 'whatsapp' ? 'WhatsApp' : 'Chat do site'} · ${c.modo === 'humano' ? '<b>com atendente</b>' : 'com o robô'} · ${hora(c.atualizado)}</small></button>`).join('') || '<p class="f" style="padding:16px">Nenhuma conversa ainda.</p>';
+  $('.lista').innerHTML = listaConv.map(c => `<button data-v="${c.id}" ${c.id === aberta ? 'aria-current="true"' : ''}><i class="ava" style="font-style:normal" aria-hidden="true">${esc(c.nome.trim()[0]?.toUpperCase())}</i><div><span><b>${esc(c.nome)}</b>${c.nao_lidas ? `<i class="etq av">${c.nao_lidas}</i>` : ''}</span><small>${esc(c.ultima)}</small><small>${c.canal === 'whatsapp' ? 'WhatsApp' : 'Chat do site'} · ${c.modo === 'humano' ? '<b>com atendente</b>' : 'com o robô'} · ${hora(c.atualizado)}</small></div></button>`).join('') || '<p class="f" style="padding:16px">Nenhuma conversa ainda.</p>';
   $$('[data-v]').forEach(b => b.onclick = tentar(async () => { await abrirConversa(+b.dataset.v); await listarConversas(); avisos(); }));
 }
 async function abrirConversa(id) {
@@ -257,7 +294,7 @@ async function mensagens(id) {
 let comLogo = false;
 function menu(empresa, logo = comLogo) {
   comLogo = logo;
-  $('nav').innerHTML = `${logo ? `<img class="logo" src="/logo.png?${Date.now()}" alt="">` : ''}<b>${esc(empresa)}</b>${Object.entries(TELAS).map(([t, n]) => `<button data-t="${t}" ${t === tela ? 'aria-current="true"' : ''}>${n}<i hidden></i></button>`).join('')}<button class="fim" id="sair">Sair</button>`;
+  $('nav').innerHTML = `${logo ? `<img class="logo" src="/logo.png?${Date.now()}" alt="">` : ''}<b>${esc(empresa)}</b>${Object.entries(TELAS).map(([t, n]) => `<button data-t="${t}" ${t === tela ? 'aria-current="true"' : ''}>${icone(t)}${n}<i hidden></i></button>`).join('')}<button class="fim" id="sair">Sair</button>`;
   $$('nav [data-t]').forEach(b => b.onclick = () => ir(b.dataset.t));
   $('#sair').onclick = async () => { try { await api('sair', {}); } catch {} location.reload(); };
 }

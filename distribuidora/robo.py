@@ -130,7 +130,8 @@ def ficha(p, numero=None):
         situacao = "Últimas unidades"
     else:
         situacao = "Disponível"
-    return f"{titulo}\n{reais(p['preco'])}\n{situacao}"
+    atacado = f"\nAtacado: {reais(p['preco_atacado'])} a partir de {p['qtd_atacado']} un." if p["preco_atacado"] else ""
+    return f"{titulo}\n{reais(p['preco'])}{atacado}\n{situacao}"
 
 
 def mostrar(con, estado):
@@ -163,8 +164,9 @@ def resumo_carrinho(con, estado):
         if not p:
             del estado["carrinho"][pid]
             continue
-        total += p["preco"] * qtd
-        linhas.append(f"{qtd} x {p['nome']} = {reais(p['preco'] * qtd)}")
+        valor = banco.preco_para(p, qtd) * qtd
+        total += valor
+        linhas.append(f"{qtd} x {p['nome']} = {reais(valor)}")
     return "\n".join(linhas + [f"Total: {reais(total)}"]) if linhas else ""
 
 

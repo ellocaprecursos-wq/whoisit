@@ -27,8 +27,9 @@ function movimentar(id, tipo, qtd, motivo = '') {
   p.estoque = saldo; D.movimentos.push({id: novoId('movimentos'), produto_id: p.id, tipo, qtd, saldo, motivo, criado: agora()});
 }
 function mudarEtapa(c, e) { c.etapa = e; if (e === 'cliente') c.virou_cliente_em ||= agora(); }
+const precoDe = (p, q) => p.preco_atacado && q >= p.qtd_atacado ? p.preco_atacado : p.preco;
 function criarPedido(itens, cliente_id, conversa_id = null) {
-  const prontos = Object.entries(itens).map(([id, qtd]) => { const p = achar('produtos', id); return {produto_id: p.id, nome: p.nome, qtd: inteiro(qtd, 1), preco: p.preco}; });
+  const prontos = Object.entries(itens).map(([id, qtd]) => { const p = achar('produtos', id), q = inteiro(qtd, 1); return {produto_id: p.id, nome: p.nome, qtd: q, preco: precoDe(p, q)}; });
   if (!prontos.length) falha('O pedido está vazio.');
   const o = {id: novoId('pedidos'), cliente_id, conversa_id, status: 'pendente', total: prontos.reduce((s, i) => s + i.qtd * i.preco, 0), criado: agora(), confirmado_em: null, itens: prontos};
   D.pedidos.push(o); return o;
@@ -75,7 +76,7 @@ const fala = (texto, foto = '') => ({texto, foto});
 const vivo = id => D.produtos.find(p => p.id == id && p.ativo);
 function ficha(p, n) {
   let t = (n ? n + ') ' : '') + p.nome; if (p.qualidade && !normalizar(p.nome).includes(normalizar(p.qualidade))) t += ' - ' + p.qualidade;
-  return `${t}\n${dinheiro(p.preco)}\n${!p.estoque ? 'Sem estoque no momento' : p.estoque <= 3 ? 'Últimas unidades' : 'Disponível'}`;
+  return `${t}\n${dinheiro(p.preco)}${p.preco_atacado ? `\nAtacado: ${dinheiro(p.preco_atacado)} a partir de ${p.qtd_atacado} un.` : ''}\n${!p.estoque ? 'Sem estoque no momento' : p.estoque <= 3 ? 'Últimas unidades' : 'Disponível'}`;
 }
 function mostrarLote(e) {
   const {resultados: ids, pagina: ini} = e, lote = ids.slice(ini, ini + POR_VEZ).map(vivo).filter(Boolean);
@@ -87,7 +88,7 @@ function mostrarLote(e) {
 }
 function carrinho(e) {
   let total = 0; const l = [];
-  for (const [id, q] of Object.entries(e.carrinho || {})) { const p = vivo(id); if (!p) { delete e.carrinho[id]; continue; } total += p.preco * q; l.push(`${q} x ${p.nome} = ${dinheiro(p.preco * q)}`); }
+  for (const [id, q] of Object.entries(e.carrinho || {})) { const p = vivo(id); if (!p) { delete e.carrinho[id]; continue; } const v = precoDe(p, q) * q; total += v; l.push(`${q} x ${p.nome} = ${dinheiro(v)}`); }
   return l.length ? [...l, `Total: ${dinheiro(total)}`].join('\n') : '';
 }
 function adicionar(e, id, q) {
@@ -152,23 +153,38 @@ function projetar() {
   return {historico: h.slice(-12), mes_atual: atual, atual: por[atual] || 0, projecao: proj, etapas: et, abertos: ab, taxa, do_funil: taxa === null ? null : Math.round(ab * taxa)};
 }
 function resumir() {
-  const mes = agora().slice(0, 7), ok = D.pedidos.filter(o => o.status === 'confirmado'), doMes = ok.filter(o => o.confirmado_em >= mes), v30 = {}, pr = {};
+  const mes = agora().slice(0, 7), ok = D.pedidos.filter(o => o.status === 'confirmado'), doMes = ok.filter(o => o.confirmado_em >= mes), v30 = {}, pr = {}, mv = {}, ct = {}, dias = [], passado = somarMes(mes, -1);
+  for (let n = 29; n >= 0; n--) { const dia = diasAtras(n).slice(0, 10); dias.push({dia, total: ok.filter(o => o.confirmado_em.startsWith(dia)).reduce((s, o) => s + o.total, 0)}); }
+  ok.filter(o => o.confirmado_em >= diasAtras(30)).forEach(o => o.itens.forEach(i => { const p = achar('produtos', i.produto_id); for (const [m, k] of [[mv, p.nome], [ct, p.categoria || 'Outros']]) { const x = m[k] ||= {nome: k, qtd: 0, total: 0, foto: p.foto}; x.qtd += i.qtd; x.total += i.qtd * i.preco; } }));
+  const rank = m => Object.values(m).sort((a, b) => b.total - a.total).slice(0, 6);
   ok.filter(o => o.confirmado_em >= diasAtras(30)).forEach(o => o.itens.forEach(i => v30[i.produto_id] = (v30[i.produto_id] || 0) + i.qtd));
   for (const x of D.procuras) { const k = x.termo + x.motivo; (pr[k] ||= {termo: x.termo, motivo: x.motivo, vezes: 0}).vezes++; }
-  return {vendas: doMes.length, faturado: doMes.reduce((s, o) => s + o.total, 0), margem: doMes.reduce((s, o) => s + o.itens.reduce((a, i) => a + i.qtd * (i.preco - achar('produtos', i.produto_id).custo), 0), 0),
+  return {dias, mais_vendidos: rank(mv), categorias: rank(ct), meta: +D.config.meta, mes_anterior: ok.filter(o => o.confirmado_em >= passado && o.confirmado_em <= passado + agora().slice(7)).reduce((s, o) => s + o.total, 0),
+    vendas: doMes.length, faturado: doMes.reduce((s, o) => s + o.total, 0), margem: doMes.reduce((s, o) => s + o.itens.reduce((a, i) => a + i.qtd * (i.preco - achar('produtos', i.produto_id).custo), 0), 0),
     pendentes: D.pedidos.filter(o => o.status === 'pendente').length, aguardando: D.conversas.filter(c => c.modo === 'humano' && c.nao_lidas).length, novos: D.clientes.filter(c => c.virou_cliente_em >= mes).length, estoque_custo: ativos().reduce((s, p) => s + p.estoque * p.custo, 0),
     reposicao: ativos().map(p => ({...p, vendidos30: v30[p.id] || 0, sugestao: Math.max(0, (v30[p.id] || 0) + p.minimo - p.estoque)})).filter(p => p.estoque <= p.minimo || p.estoque < p.vendidos30).sort((a, b) => !b.estoque - !a.estoque || b.sugestao - a.sugestao),
     procuras: Object.values(pr).sort((a, b) => b.vezes - a.vezes).slice(0, 10), whatsapp: {ativo: false, enviadas: 0, limite: '1000'}};
 }
 
 // ---------------------------------------------------------------- rotas
+const novaConversa = () => ({id: novoId('conversas'), canal: 'site', chave: 'demo-' + Date.now(), cliente_id: null, nome: '', modo: 'robo', estado: {}, nao_lidas: 0, atualizado: agora()});
 const paraCliente = (c, depois) => D.mensagens.filter(m => m.conversa_id === c.id && m.id > depois);
 const ROTAS = [
   ['loja', () => ({empresa: D.config.empresa, logo: !!D.logo})],
+  ['loja/produtos(?:\\?busca=(.*))?', (d, q) => (q ? buscar(decodeURIComponent(q))[0] : ativos().sort((a, b) => !a.estoque - !b.estoque || a.categoria.localeCompare(b.categoria) || a.nome.localeCompare(b.nome))).map(p => ({...p, situacao: !p.estoque ? 'zerado' : p.estoque <= 3 ? 'ultimas' : 'disponivel'}))],
+  ['loja/pedido', d => {
+    const nome = d.nome.trim(), f = foneDe(d.telefone); if (nome.length < 2) falha('Informe o seu nome ou o da loja.'); if (!/^55\d{10,11}$/.test(f)) falha('Informe o WhatsApp com DDD.');
+    for (const i of d.itens) { const p = achar('produtos', i.id); if (i.qtd > p.estoque) falha(`${p.nome}: no momento temos ${p.estoque} unidade(s).`); }
+    let c = D.conversas.find(c => c.chave === d.token), k = D.clientes.find(k => k.telefone === f);
+    if (!c) D.conversas.push(c = novaConversa());
+    if (!k) D.clientes.push(k = {id: novoId('clientes'), nome, telefone: f, cidade: '', tipo: '', origem: 'Loja online', etapa: 'novo', proximo_contato: '', notas: '', virou_cliente_em: null, criado: agora()});
+    c.cliente_id = k.id; const o = criarPedido(Object.fromEntries(d.itens.map(i => [i.id, i.qtd])), k.id, c.id);
+    guardar(c, 'robo', `Recebemos o pedido ${o.id}. Vamos conferir o estoque e combinar o pagamento e a entrega com você por aqui ou pelo WhatsApp.`); return {id: o.id, token: c.chave};
+  }],
   ['loja/novas', d => { const c = D.conversas.find(c => c.chave === d.token); return c ? paraCliente(c, d.depois) : []; }],
   ['loja/mensagem', d => {
     let c = D.conversas.find(c => c.chave === d.token);
-    if (!c) D.conversas.push(c = {id: novoId('conversas'), canal: 'site', chave: 'demo-' + Date.now(), cliente_id: null, nome: '', modo: 'robo', estado: {}, nao_lidas: 0, atualizado: agora()});
+    if (!c) D.conversas.push(c = novaConversa());
     guardar(c, 'cliente', d.texto.trim().slice(0, 500)); if (c.modo === 'robo') pensar(c, d.texto).forEach(f => guardar(c, 'robo', f.texto, f.foto));
     return {token: c.chave, mensagens: paraCliente(c, d.depois)};
   }],
@@ -182,6 +198,7 @@ const ROTAS = [
   ['produtos/(\\d+)/excluir', (d, id) => { achar('produtos', id).ativo = 0; }],
   ['clientes', d => d ? salvarCliente(d) : D.clientes.map(c => { const o = D.pedidos.filter(o => o.cliente_id === c.id && o.status === 'confirmado'); return {...c, compras: o.length, total: o.reduce((s, x) => s + x.total, 0), ultima: o.map(x => x.confirmado_em).sort().at(-1)}; }).reverse()],
   ['clientes/(\\d+)', (d, id) => salvarCliente(d, achar('clientes', id))],
+  ['clientes/(\\d+)/etapa', (d, id) => mudarEtapa(achar('clientes', id), d.etapa)],
   ['clientes/(\\d+)/excluir', (d, id) => { D.clientes = D.clientes.filter(c => c.id != id); D.conversas = D.conversas.filter(c => c.cliente_id != id); D.pedidos.forEach(o => { if (o.cliente_id == id) o.cliente_id = null; }); }],
   ['pedidos', d => {
     if (!d) return D.pedidos.map(o => { const c = D.clientes.find(c => c.id === o.cliente_id); return {...o, cliente: c?.nome, telefone: c?.telefone}; }).reverse();
@@ -194,17 +211,19 @@ const ROTAS = [
   ['conversas/(\\d+)', (d, id) => { achar('conversas', id).nao_lidas = 0; return D.mensagens.filter(m => m.conversa_id == id); }],
   ['conversas/(\\d+)/modo', (d, id) => { achar('conversas', id).modo = d.modo; }],
   ['conversas/(\\d+)/responder', (d, id) => { const c = achar('conversas', id), p = d.produto_id && achar('produtos', d.produto_id); let t = d.texto.trim(); if (p) t = ficha(p) + (t ? '\n\n' + t : ''); if (!t) falha('Escreva uma mensagem.'); c.modo = 'humano'; guardar(c, 'humano', t, p ? p.foto : ''); }],
-  ['ajustes', d => { if (!d) return {...D.config, exemplo: true, logo: !!D.logo}; for (const k in D.config) if (k in d && !k.startsWith('wa_')) D.config[k] = d[k]; }],
-  ['logo', d => { D.logo = d.imagem; $loja('#logo').src = d.imagem; $loja('#logo').hidden = false; }],
+  ['ajustes', d => { if (!d) return {...D.config, exemplo: true, logo: !!D.logo}; if ('meta' in d) d.meta = centavos(d.meta); for (const k in D.config) if (k in d && !k.startsWith('wa_')) D.config[k] = d[k]; }],
+  ['logo', d => { D.logo = d.imagem; $loja('#l-logo').src = d.imagem; $loja('#l-logo').hidden = false; }],
   ['senha', () => falha('A troca de senha funciona no sistema instalado.')],
 ].map(([r, f]) => [new RegExp(`^/api/${r}$`), f]);
 function salvarProduto(d, p) {
   if (!d.codigo?.trim() || !d.nome?.trim()) falha('Código e nome são obrigatórios.');
   if (D.produtos.some(x => x !== p && x.codigo.toLowerCase() === d.codigo.trim().toLowerCase())) falha(`Já existe um produto com o código ${d.codigo}.`);
   const preco = centavos(d.preco), custo = centavos(d.custo), minimo = inteiro(d.minimo); if (!preco) falha('Informe o preço de venda.');
+  const preco_atacado = centavos(d.preco_atacado), qtd_atacado = inteiro(d.qtd_atacado);
+  if (!preco_atacado !== !qtd_atacado || preco_atacado > preco || qtd_atacado === 1) falha('Atacado: informe o preço (menor que o normal) e a quantidade mínima (2 ou mais), ou deixe os dois vazios.');
   const novo = !p; if (novo) D.produtos.push(p = {id: novoId('produtos'), estoque: 0, foto: '', ativo: 1});
   for (const k of ['codigo', 'nome', 'categoria', 'marca', 'modelos', 'qualidade', 'local']) p[k] = (d[k] || '').trim();
-  Object.assign(p, {preco, custo, minimo}); if (d.foto_nova) p.foto = d.foto_nova; if (novo && +d.estoque) movimentar(p.id, 'entrada', inteiro(d.estoque), 'Estoque inicial');
+  Object.assign(p, {preco, custo, minimo, preco_atacado, qtd_atacado}); if (d.foto_nova) p.foto = d.foto_nova; if (novo && +d.estoque) movimentar(p.id, 'entrada', inteiro(d.estoque), 'Estoque inicial');
 }
 function salvarCliente(d, c) {
   if (!d.nome?.trim()) falha('Informe o nome.'); if (!c) D.clientes.push(c = {id: novoId('clientes'), virou_cliente_em: null, criado: agora()});
@@ -221,11 +240,11 @@ function luz(c) { return [1, 3, 5].reduce((s, i, n) => { const v = parseInt(c.sl
 function demoMarca() {
   const c = D.config.cor, r = document.documentElement.style; let t = c;
   while (1.05 / (luz(t) + .05) < 5.5) t = '#' + [1, 3, 5].map(i => Math.floor(parseInt(t.slice(i, i + 2), 16) * .92).toString(16).padStart(2, '0')).join('');
-  r.setProperty('--marca', c); r.setProperty('--sobre-marca', 1.05 / (luz(c) + .05) >= 4.5 ? '#fff' : '#111'); r.setProperty('--marca-texto', t); $loja('#empresa').textContent = D.config.empresa;
+  r.setProperty('--marca', c); r.setProperty('--sobre-marca', 1.05 / (luz(c) + .05) >= 4.5 ? '#fff' : '#111'); r.setProperty('--marca-texto', t); $loja('#l-empresa').textContent = D.config.empresa;
 }
 function $loja(s) { return document.querySelector('#cliente').querySelector(s); }
 function demoVer(v) {
   document.querySelector('#painel').hidden = v !== 'painel'; document.querySelector('#cliente').hidden = v === 'painel';
   document.querySelectorAll('.barra button').forEach(b => b.toggleAttribute('aria-current', b.dataset.ver === v));
-  if (v === 'painel') ir(tela);
+  scrollTo(0, 0); if (v === 'painel') ir(tela); else lojaAtualizar();
 }

@@ -16,7 +16,7 @@ from exemplo import carregar  # noqa: E402
 CSS = """
 .barra{position:sticky;top:0;z-index:9;height:52px;display:flex;gap:8px;align-items:center;padding:0 14px;background:#fff;border-bottom:1px solid var(--linha)}
 .barra button{white-space:nowrap;min-height:38px;padding:5px 14px}.barra button[aria-current]{background:var(--marca);color:var(--sobre-marca)}.barra small{margin-left:auto;text-align:right;line-height:1.2}
-#app{min-height:calc(100vh - 52px)}nav{top:52px;height:calc(100vh - 52px)}nav .fim{display:none}.conv{height:calc(100vh - 215px)}.loja{height:calc(100dvh - 52px)}
+#app{min-height:calc(100vh - 52px)}nav{top:52px;height:calc(100vh - 52px)}nav .fim{display:none}.conv{height:calc(100vh - 265px)}.l-topo{top:52px}.l-cats{scroll-margin-top:118px}
 @media(max-width:860px){nav{height:auto}.conv{height:calc(100dvh - 230px)}}
 @media(max-width:620px){.barra small{display:none}}
 """
@@ -63,20 +63,20 @@ def main():
                     ("$('link[href^=\"/marca\"]').href = '/marca.css?' + Date.now()", "demoMarca()"),
                     ("location.href = '/api/produtos.csv'", "avisar('O download funciona no sistema instalado.')"),
                     ("location.href = '/api/copia.zip'", "avisar('A cópia funciona no sistema instalado.')"))
-    loja = trocar(le("loja.js"), ("document.querySelector(s)", "document.querySelector('#cliente').querySelector(s)"),
-                  ("document.querySelectorAll(", "document.querySelector('#cliente').querySelectorAll("),
-                  ("await fetch(", "await demoFetch("), ("'/fotos/' + ", ""), ("'/logo.png'", "D.logo"),
-                  ("localStorage.getItem('conversa') || ''", "''"), (" localStorage.setItem('conversa', token);", ""),
-                  (" = document.title", ""), ("$('#texto').focus()", "$('#texto').focus({preventScroll: true})"))
+    loja = trocar(le("loja.js"), ("await fetch(", "await demoFetch("), ("'/logo.png'", "D.logo"), (" = document.title", ""),
+                  ("/fotos/", ""), ("localStorage.getItem(k)", "null"), ("localStorage.setItem(k, v)", ""))
+    loja += "self.lojaAtualizar = async () => { todos = await api('/api/loja/produtos'); $('#l-busca').reset(); await buscar(''); };\n"
+    fonte = base64.b64encode((RAIZ / "static" / "archivo.woff2").read_bytes()).decode()
+    estilo = trocar(le("estilo.css"), ("/static/archivo.woff2", "data:font/woff2;base64," + fonte))
     corpo = lambda n: re.search(r"<body>(.*?)<script", le(n), re.S)[1]  # noqa: E731
     js = lambda v: json.dumps(v, ensure_ascii=False).replace("<", "\\u003c")  # noqa: E731
     pagina = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fortte Distribuidora: demonstração</title>
-<meta name="claude:search" content="Demonstração navegável de um sistema para distribuidora de peças de celular, com dados fictícios. Tem painel com estoque com foto, pedidos, conversas, funil e projeção de novos clientes, e o chat do cliente com robô que responde com foto e preço.">
-<style>{le("estilo.css")}{CSS}</style></head><body>
-<div class="barra"><button data-ver="painel">Painel da empresa</button><button data-ver="cliente">Chat do cliente</button><small>Demonstração com dados fictícios. Nada fica salvo.</small></div>
-<div id="painel">{corpo("painel.html")}</div><div id="cliente" hidden>{corpo("loja.html")}</div>
+<meta name="claude:search" content="Demonstração navegável de um sistema para distribuidora de peças de celular, com dados fictícios. Tem painel com estoque com foto, pedidos, conversas, funil e projeção de novos clientes, e a loja do cliente com busca, carrinho e robô que responde com foto e preço.">
+<style>{estilo}{CSS}</style></head><body>
+<div class="barra"><button data-ver="painel">Painel da empresa</button><button data-ver="cliente">Loja do cliente</button><small>Demonstração com dados fictícios. Nada fica salvo.</small></div>
+<div id="painel">{corpo("painel.html")}</div>{corpo("loja.html").replace('<div id="cliente">', '<div id="cliente" hidden>')}
 <script>
 const R = {js(r)};
 const IMG = {js(imagens)}, FOTOS_DEMO = Object.fromEntries(Object.entries({js(nomes)}).map(([k, v]) => [k, IMG[v]]));

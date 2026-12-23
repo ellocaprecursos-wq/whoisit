@@ -90,6 +90,20 @@ class Estoque(Base):
             banco.confirmar_pedido(self.con, n)
         self.assertEqual((self.estoque(a), self.estoque(b)), (5, 1))
 
+    def test_atacado(self):
+        pid = self.produto("A", "Tela A12", "A12", preco_atacado="80", qtd_atacado="5")
+        with banco.transacao(self.con):
+            a, b = banco.criar_pedido(self.con, {pid: 4}), banco.criar_pedido(self.con, {pid: 5})
+        self.assertEqual([r[0] for r in self.con.execute("SELECT total FROM pedidos WHERE id IN (?,?)", (a, b))], [40000, 40000])
+        for ruim in ({"preco_atacado": "80"}, {"qtd_atacado": "5"}, {"preco_atacado": "120", "qtd_atacado": "5"}):
+            with self.assertRaises(banco.Erro):
+                self.produto("B", "Tela", **ruim)
+
+    def test_banco_antigo_ganha_atacado(self):
+        self.con.execute("ALTER TABLE produtos DROP COLUMN preco_atacado")
+        banco.preparar()
+        self.produto("A", "Tela", preco_atacado="80", qtd_atacado="5")
+
     def test_mesmo_cliente_sem_nono_digito(self):
         a = banco.achar_ou_criar_cliente(self.con, "Loja", "(11) 91234-5678", "x")
         self.assertEqual(a, banco.achar_ou_criar_cliente(self.con, "Loja", "551112345678", "x"))
@@ -187,6 +201,35 @@ class Http(Base):
         self.assertIn("99,90", r["mensagens"][-1]["texto"])
         self.assertNotIn("61,23", json.dumps(r))
         self.assertEqual(self.http("POST", "/api/loja/novas", {"token": "x" * 43})[1], [])
+
+    def test_loja(self):
+        pid = self.produto("A", "Tela A12", "A12", estoque=5, custo="61,23")
+        self.produto("B", "Bateria A12", "A12", "Bateria", estoque=0)
+        s, lista, _ = self.http("GET", "/api/loja/produtos")
+        self.assertEqual([x["situacao"] for x in lista], ["disponivel", "zerado"])
+        self.assertFalse({"custo", "estoque", "local"} & set(lista[0]))
+        self.assertEqual([x["id"] for x in self.http("GET", "/api/loja/produtos?busca=display+a12")[1]], [pid])
+        d = {"nome": "Loja", "telefone": "11912345678", "itens": [{"id": pid, "qtd": 2}]}
+        self.assertEqual(self.http("POST", "/api/loja/pedido", {**d, "telefone": "123"})[0], 400)
+        self.assertEqual(self.http("POST", "/api/loja/pedido", {**d, "itens": []})[0], 400)
+        self.assertIn("temos 5", self.http("POST", "/api/loja/pedido", {**d, "itens": [{"id": pid, "qtd": 6}]})[1]["erro"])
+        self.assertEqual(self.http("POST", "/api/loja/pedido", d)[1]["id"], 1)
+        self.assertEqual(self.estoque(pid), 5)
+        for _ in range(4):
+            self.http("POST", "/api/loja/pedido", d)
+        self.assertEqual(self.http("POST", "/api/loja/pedido", d)[0], 400)
+
+    def test_resumo_e_etapa(self):
+        self.entrar()
+        self.http("POST", "/api/ajustes", {"meta": "10.000,00"})
+        pid = self.produto("A", "Tela A12", "A12")
+        self.http("POST", "/api/pedidos", {"itens": [{"produto_id": pid, "qtd": 2}], "confirmar": True})
+        r = self.http("GET", "/api/resumo")[1]
+        self.assertEqual((r["meta"], r["dias"][-1]["total"], len(r["dias"])), (1000000, 20000, 30))
+        self.assertEqual((r["mais_vendidos"][0]["nome"], r["categorias"][0]["nome"]), ("Tela A12", "Tela"))
+        cid = self.http("POST", "/api/clientes", {"nome": "Ana"})[1]["id"]
+        self.assertEqual(self.http("POST", f"/api/clientes/{cid}/etapa", {"etapa": "proposta"})[0], 200)
+        self.assertEqual(self.http("POST", f"/api/clientes/{cid}/etapa", {"etapa": "x"})[0], 400)
 
     def test_segredos_nao_voltam(self):
         self.entrar()

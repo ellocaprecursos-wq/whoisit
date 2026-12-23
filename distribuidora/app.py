@@ -31,8 +31,9 @@ from banco import Erro, linhas, transacao, um
 ESTATICOS = Path(__file__).parent / "static"
 LIMITE_CORPO = 6_000_000
 SECRETOS = ("wa_token", "wa_segredo")
-CAMPOS_CSV = ("codigo", "nome", "categoria", "marca", "modelos", "qualidade", "custo", "preco", "estoque",
-              "minimo", "local")
+CAMPOS_CSV = ("codigo", "nome", "categoria", "marca", "modelos", "qualidade", "custo", "preco", "preco_atacado",
+              "qtd_atacado", "estoque", "minimo", "local")
+DINHEIRO = ("custo", "preco", "preco_atacado")
 ROTAS = []
 trava_senha = threading.Lock()
 
@@ -161,8 +162,22 @@ def resumo(con, p):
     lucro = con.execute("SELECT COALESCE(sum(i.qtd * (i.preco - p.custo)), 0) FROM itens i JOIN pedidos o "
                         "ON o.id = i.pedido_id JOIN produtos p ON p.id = i.produto_id "
                         "WHERE o.status = 'confirmado' AND o.confirmado_em >= ?", (mes,)).fetchone()[0]
-    ajustes = banco.config(con)
+    ajustes, trinta = banco.config(con), banco.dias_atras(30)
+    hoje = datetime.now(banco.BRASILIA)
+    por_dia = dict(con.execute("SELECT substr(confirmado_em, 1, 10), sum(total) FROM pedidos WHERE status = 'confirmado' "
+                               "AND confirmado_em >= ? GROUP BY 1", (trinta[:10],)).fetchall())
+    passado = previsao.somar_mes(mes, -1)
+    antes = con.execute("SELECT COALESCE(sum(total), 0) FROM pedidos WHERE status = 'confirmado' AND confirmado_em >= ? "
+                        "AND confirmado_em <= ?", (passado, passado + banco.agora()[7:])).fetchone()[0]
+    vendidos = ("SELECT {} AS nome, sum(i.qtd) AS qtd, sum(i.qtd * i.preco) AS total, max(p.foto) AS foto FROM itens i "
+                "JOIN pedidos o ON o.id = i.pedido_id JOIN produtos p ON p.id = i.produto_id "
+                "WHERE o.status = 'confirmado' AND o.confirmado_em >= ? GROUP BY 1 ORDER BY total DESC LIMIT 6")
     return {
+        "dias": [{"dia": d, "total": por_dia.get(d, 0)} for d in
+                 ((hoje - timedelta(days=n)).strftime("%Y-%m-%d") for n in range(29, -1, -1))],
+        "mes_anterior": antes, "meta": int(ajustes["meta"] or 0),
+        "mais_vendidos": linhas(con.execute(vendidos.format("p.nome"), (trinta,))),
+        "categorias": linhas(con.execute(vendidos.format("COALESCE(NULLIF(p.categoria, ''), 'Outros')"), (trinta,))),
         "vendas": vendas[0], "faturado": vendas[1], "margem": lucro,
         "pendentes": con.execute("SELECT count(*) FROM pedidos WHERE status = 'pendente'").fetchone()[0],
         "aguardando": con.execute("SELECT count(*) FROM conversas WHERE modo = 'humano' AND nao_lidas > 0").fetchone()[0],
@@ -237,7 +252,7 @@ def exportar(con, p):
     w = csv.writer(saida, delimiter=";")
     w.writerow(CAMPOS_CSV)
     for r in con.execute("SELECT * FROM produtos WHERE ativo = 1 ORDER BY nome"):
-        w.writerow([f"{r[c] / 100:.2f}".replace(".", ",") if c in ("custo", "preco") else r[c] for c in CAMPOS_CSV])
+        w.writerow([f"{r[c] / 100:.2f}".replace(".", ",") if c in DINHEIRO else r[c] for c in CAMPOS_CSV])
     return "text/csv; charset=utf-8", ("\ufeff" + saida.getvalue()).encode(), "produtos.csv"
 
 
@@ -246,7 +261,7 @@ def importar(con, p):
     texto = str(p.json().get("csv", "")).lstrip("\ufeff")
     primeira = texto.split("\n")[0]
     leitor = csv.DictReader(io.StringIO(texto), delimiter=";" if primeira.count(";") >= primeira.count(",") else ",")
-    titulos = {t: robo.normalizar(t or "") for t in leitor.fieldnames or []}
+    titulos = {t: robo.normalizar(t or "").replace(" ", "_") for t in leitor.fieldnames or []}
     if not {"codigo", "nome", "preco"} <= set(titulos.values()):
         raise Erro("A planilha precisa ter as colunas codigo, nome e preco na primeira linha.")
     novos = atualizados = 0
@@ -258,7 +273,7 @@ def importar(con, p):
             try:
                 atual = con.execute("SELECT * FROM produtos WHERE codigo = ?", (d["codigo"],)).fetchone()
                 if atual:
-                    antigo = {**dict(atual), "custo": f"{atual['custo'] / 100:.2f}", "preco": f"{atual['preco'] / 100:.2f}"}
+                    antigo = {**dict(atual), **{c: f"{atual[c] / 100:.2f}" for c in DINHEIRO}}
                     banco.salvar_produto(con, {**antigo, **d}, atual["id"])
                     if d.get("estoque") and banco.inteiro(d["estoque"], "Estoque") != atual["estoque"]:
                         banco.movimentar(con, atual["id"], "ajuste", int(d["estoque"]), "Importação de planilha")
@@ -298,6 +313,11 @@ def gravar_cliente(con, p, cid=None):
                               "criado) VALUES (?,?,?,?,?,?,?,?)", (*valores, banco.agora())).lastrowid
         banco.mudar_etapa(con, cid, d.get("etapa") or "novo")
     return {"id": int(cid)}
+
+
+@rota("POST", r"/api/clientes/(\d+)/etapa")
+def etapa_cliente(con, p, cid):
+    banco.mudar_etapa(con, cid, p.json().get("etapa"))
 
 
 @rota("POST", r"/api/clientes/(\d+)/excluir")
@@ -410,6 +430,8 @@ def gravar_ajustes(con, p):
         raise Erro("Cor inválida.")
     if "wa_limite" in d:
         banco.inteiro(d["wa_limite"], "Limite de mensagens")
+    if "meta" in d:         # guardada em centavos
+        d["meta"] = banco.centavos(d["meta"])
     with transacao(con):
         for k in banco.PADROES:
             if k in d and not (k in SECRETOS and not d[k]):
@@ -489,6 +511,47 @@ def loja(con, p):
     return {"empresa": banco.config(con)["empresa"], "logo": tem_logo()}
 
 
+@rota("GET", r"/api/loja/produtos", aberta=True)
+def loja_produtos(con, p):
+    busca = p.busca.get("busca", "")[:100].strip()
+    if busca:
+        achados = robo.buscar(con, busca)[0]
+    else:
+        achados = con.execute("SELECT * FROM produtos WHERE ativo = 1 ORDER BY estoque = 0, categoria, nome").fetchall()
+    # Só o que o cliente pode ver: nada de custo nem quantidade exata em estoque.
+    publicos = ("id", "nome", "categoria", "marca", "modelos", "qualidade", "preco", "preco_atacado", "qtd_atacado", "foto")
+    return [{**{c: a[c] for c in publicos}, "situacao": "zerado" if not a["estoque"] else
+             "ultimas" if a["estoque"] <= 3 else "disponivel"} for a in achados[:300]]
+
+
+@rota("POST", r"/api/loja/pedido", aberta=True)
+def loja_pedido(con, p):
+    d, itens = p.json(), {}
+    nome, fone = str(d.get("nome", "")).strip()[:80], banco.telefone(d.get("telefone"))
+    if len(nome) < 2:
+        raise Erro("Informe o seu nome ou o da loja.")
+    if not re.fullmatch(r"55\d{10,11}", fone):
+        raise Erro("Informe o WhatsApp com DDD.")
+    for i in (d.get("itens") or [])[:100]:
+        pid = banco.inteiro(i.get("id"), "Produto", 1)
+        itens[pid] = itens.get(pid, 0) + banco.inteiro(i.get("qtd"), minimo=1)
+    with transacao(con):
+        for pid, qtd in itens.items():
+            a = um(con, "SELECT nome, estoque FROM produtos WHERE id = ? AND ativo = 1", (pid,), "Produto indisponível.")
+            if qtd > a["estoque"]:
+                raise Erro(f"{a['nome']}: no momento temos {a['estoque']} unidade(s).")
+        conv = conversa_do_visitante(con, d.get("token")) or banco.conversa(con, "site", secrets.token_urlsafe(32))
+        cliente = banco.achar_ou_criar_cliente(con, nome, fone, "Loja online")
+        if con.execute("SELECT count(*) FROM pedidos WHERE cliente_id = ? AND status = 'pendente'",
+                       (cliente,)).fetchone()[0] >= 5:
+            raise Erro("Você já tem pedidos aguardando confirmação. Fale com a gente pelo chat.")
+        con.execute("UPDATE conversas SET cliente_id = ?, nome = ? WHERE id = ?", (cliente, nome, conv["id"]))
+        numero = banco.criar_pedido(con, itens, cliente, conv["id"])
+        banco.guardar_mensagem(con, conv["id"], "robo", f"Recebemos o pedido {numero}. Vamos conferir o estoque e combinar "
+                               "o pagamento e a entrega com você por aqui ou pelo WhatsApp.")
+    return {"id": numero, "token": conv["chave"]}
+
+
 @rota("POST", r"/api/loja/novas", aberta=True)
 def loja_novas(con, p):
     d = p.json()
@@ -539,11 +602,13 @@ def arquivo(p):
     if foto:
         caminho, guardar = banco.PASTA / "fotos" / foto[1], "public, max-age=31536000, immutable"
     else:
-        nome = paginas.get(p.caminho) or (re.fullmatch(r"/static/([\w-]+\.(?:css|js))", p.caminho) or [None, None])[1]
+        nome = paginas.get(p.caminho) or (re.fullmatch(r"/static/([\w-]+\.(?:css|js|woff2))", p.caminho) or [None, None])[1]
         caminho, guardar = nome and ESTATICOS / nome, "no-cache"
     if not caminho or not caminho.is_file():
         return None
     tipo = mimetypes.types_map.get(caminho.suffix, "application/octet-stream")
+    if caminho.suffix == ".woff2":
+        tipo = "font/woff2"
     if caminho.suffix == ".js":     # o Windows às vezes registra .js com tipo errado
         tipo = "text/javascript"
     if tipo.startswith("text/"):
@@ -632,7 +697,7 @@ def main():
     except OSError:
         sys.exit(f"A porta {o.porta} já está em uso. O sistema talvez já esteja aberto.")
     endereco = f"http://localhost:{o.porta}"
-    print(f"\n  Painel da empresa:  {endereco}\n  Chat do cliente:    {endereco}/loja")
+    print(f"\n  Painel da empresa:  {endereco}\n  Loja do cliente:    {endereco}/loja")
     inicial = banco.PASTA / "senha-inicial.txt"
     if inicial.exists():
         print(f"  Senha inicial:      {inicial.read_text(encoding='utf-8')}  (troque em Ajustes)")

@@ -10,19 +10,23 @@ import robo
 
 # código, nome, categoria, marca, modelos, qualidade, custo, preço, estoque, mínimo, imagem
 PRODUTOS = [
-    ("TL-IP11-IN", "Tela iPhone 11 Incell", "Tela", "Apple", "iPhone 11", "Incell", "95", "149", 60, 8, "tela"),
-    ("TL-IP11-OR", "Tela iPhone 11 Original", "Tela", "Apple", "iPhone 11", "Retirada", "260", "349", 34, 2, "tela"),
-    ("TL-IP12P", "Tela iPhone 12 / 12 Pro OLED", "Tela", "Apple", "iPhone 12, iPhone 12 Pro", "OLED", "310", "429", 34, 3, "tela"),
-    ("TL-A12", "Tela Samsung A12 com aro", "Tela", "Samsung", "Galaxy A12, Galaxy M12", "Incell", "62", "99,90", 70, 10, "tela"),
-    ("TL-RN10", "Tela Redmi Note 10 OLED", "Tela", "Xiaomi", "Redmi Note 10, Redmi Note 10S", "OLED", "120", "189", 20, 3, "tela"),
-    ("BT-IP11", "Bateria iPhone 11", "Bateria", "Apple", "iPhone 11", "Premium", "48", "89", 45, 6, "bateria"),
-    ("BT-A12", "Bateria Samsung A12", "Bateria", "Samsung", "Galaxy A12, Galaxy A13, Galaxy A21s", "Original", "28", "54,90", 40, 8, "bateria"),
-    ("BT-G60", "Bateria Moto G60", "Bateria", "Motorola", "Moto G60, Moto G60S", "Premium", "35", "69", 36, 4, "bateria"),
-    ("CN-A12", "Placa conector de carga Samsung A12", "Conector", "Samsung", "Galaxy A12", "Original", "12", "29,90", 50, 10, "conector"),
-    ("CN-G60", "Placa conector de carga Moto G60", "Conector", "Motorola", "Moto G60", "Premium", "14", "32", 22, 5, "conector"),
-    ("CM-IP11", "Câmera traseira iPhone 11", "Câmera", "Apple", "iPhone 11", "Original", "110", "179", 0, 2, "camera"),
-    ("TP-IP12", "Tampa traseira iPhone 12", "Tampa", "Apple", "iPhone 12", "Premium", "38", "75", 25, 5, "tampa"),
+    ("TL-IP11-IN", "Tela iPhone 11 Incell", "Tela", "Apple", "iPhone 11", "Incell", "95", "149", 60, 8, "tl-ip11-in"),
+    ("TL-IP11-OR", "Tela iPhone 11 Original", "Tela", "Apple", "iPhone 11", "Retirada", "260", "349", 34, 2, "tl-ip11-or"),
+    ("TL-IP12P", "Tela iPhone 12 / 12 Pro OLED", "Tela", "Apple", "iPhone 12, iPhone 12 Pro", "OLED", "310", "429", 34, 3, "tl-ip12p"),
+    ("TL-A12", "Tela Samsung A12 com aro", "Tela", "Samsung", "Galaxy A12, Galaxy M12", "Incell", "62", "99,90", 70, 10, "tl-a12"),
+    ("TL-RN10", "Tela Redmi Note 10 OLED", "Tela", "Xiaomi", "Redmi Note 10, Redmi Note 10S", "OLED", "120", "189", 20, 3, "tl-rn10"),
+    ("BT-IP11", "Bateria iPhone 11", "Bateria", "Apple", "iPhone 11", "Premium", "48", "89", 45, 6, "bt-ip11"),
+    ("BT-A12", "Bateria Samsung A12", "Bateria", "Samsung", "Galaxy A12, Galaxy A13, Galaxy A21s", "Original", "28", "54,90", 40, 8, "bt-a12"),
+    ("BT-G60", "Bateria Moto G60", "Bateria", "Motorola", "Moto G60, Moto G60S", "Premium", "35", "69", 36, 4, "bt-g60"),
+    ("CN-A12", "Placa conector de carga Samsung A12", "Conector", "Samsung", "Galaxy A12", "Original", "12", "29,90", 50, 10, "cn-a12"),
+    ("CN-G60", "Placa conector de carga Moto G60", "Conector", "Motorola", "Moto G60", "Premium", "14", "32", 22, 5, "cn-g60"),
+    ("CM-IP11", "Câmera traseira iPhone 11", "Câmera", "Apple", "iPhone 11", "Original", "110", "179", 0, 2, "cm-ip11"),
+    ("TP-IP12", "Tampa traseira iPhone 12", "Tampa", "Apple", "iPhone 12", "Premium", "38", "75", 25, 5, "tp-ip12"),
 ]
+
+ATACADO = {"TL-IP11-IN": {"preco_atacado": "132", "qtd_atacado": 5}, "TL-A12": {"preco_atacado": "86,90", "qtd_atacado": 10},
+           "BT-IP11": {"preco_atacado": "76", "qtd_atacado": 5}, "BT-A12": {"preco_atacado": "46", "qtd_atacado": 10},
+           "CN-A12": {"preco_atacado": "23,90", "qtd_atacado": 10}}
 
 
 def carregar():
@@ -33,12 +37,12 @@ def carregar():
     with banco.transacao(con):
         for k, v in {"horario": "Atendemos de segunda a sexta, das 9h às 18h.",
                      "entrega": "Entregamos por motoboy na região. O valor depende do bairro.",
-                     "pagamento": "Aceitamos Pix, cartão e boleto para clientes com cadastro."}.items():
+                     "meta": "900000", "pagamento": "Aceitamos Pix, cartão e boleto para clientes com cadastro."}.items():
             banco.gravar_config(con, k, v)
         ids = []
         for i, (*dados, imagem) in enumerate(PRODUTOS, 1):
             campos = ("codigo", "nome", "categoria", "marca", "modelos", "qualidade", "custo", "preco", "estoque", "minimo")
-            pid = banco.salvar_produto(con, {**dict(zip(campos, dados)), "local": f"Prateleira {(i - 1) // 4 + 1}"})
+            pid = banco.salvar_produto(con, {**dict(zip(campos, dados)), **ATACADO.get(dados[0], {}), "local": f"Prateleira {(i - 1) // 4 + 1}"})
             nome = f"{i:024x}.jpg"
             shutil.copy(Path(__file__).parent / f"{imagem}.jpg", banco.PASTA / "fotos" / nome)
             con.execute("UPDATE produtos SET foto = ? WHERE id = ?", (nome, pid))

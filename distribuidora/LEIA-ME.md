@@ -13,14 +13,14 @@ Usa só o Python. Não precisa instalar mais nada, nem pagar licença.
 No Mac ou Linux: `./iniciar.sh` ou `./iniciar.sh --exemplo`.
 
 - Painel da empresa: http://localhost:8000
-- Chat do cliente: http://localhost:8000/loja
+- Loja do cliente, com busca, carrinho e chat: http://localhost:8000/loja
 
 Para abrir em outro aparelho do mesmo Wi-Fi, abra o Prompt de Comando na pasta e digite `iniciar.bat --rede`.
 Depois acesse `http://IP-DO-COMPUTADOR:8000`. Use só em rede de confiança: sem HTTPS, a senha trafega aberta.
 
 ## Primeiros passos
 
-1. **Ajustes:** nome, logo, cor, horário, entrega, pagamento e garantia. O robô usa esses textos.
+1. **Ajustes:** nome, logo, cor, meta de vendas, horário, entrega, pagamento e garantia. O robô usa esses textos.
 2. **Produtos e estoque:** cadastre um a um ou importe um CSV do Google Planilhas.
 3. Preencha bem **Modelos compatíveis**, separados por vírgula. É por ali que o robô acha a peça certa.
 
@@ -78,7 +78,7 @@ A senha inicial fica em `dados/senha-inicial.txt`.
 ## Limites desta versão
 
 - Uma senha única para a equipe, sem perfis por funcionário.
-- Um preço por produto, sem tabela de atacado.
+- Dois preços por produto: normal e atacado por quantidade. Não há tabela por cliente.
 - Não emite nota fiscal nem recebe pagamento.
 
 ## Testes
