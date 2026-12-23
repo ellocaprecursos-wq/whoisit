@@ -6,8 +6,8 @@ const data = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4)
 const hora = s => s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11, 16);
 const mesCurto = m => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][m.slice(5) - 1] + '/' + m.slice(2, 4);
 const ETAPAS = {novo: 'Novo contato', contato: 'Em conversa', proposta: 'Proposta enviada', cliente: 'Cliente', perdido: 'Perdido'};
-const TELAS = {inicio: 'Início', conversas: 'Conversas', produtos: 'Produtos e estoque', pedidos: 'Pedidos', clientes: 'Clientes e projeção', ajustes: 'Ajustes'};
-const ICONES = {inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', conversas: 'M4 4h16v12H10l-6 4z', produtos: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', pedidos: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', clientes: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M22 21c0-3-1-5-4-6', ajustes: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5'};
+const TELAS = {inicio: 'Início', conversas: 'Conversas', produtos: 'Produtos e estoque', pedidos: 'Pedidos', clientes: 'Clientes e projeção', gestaoclick: 'GestãoClick', ajustes: 'Ajustes'};
+const ICONES = {inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', conversas: 'M4 4h16v12H10l-6 4z', produtos: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', pedidos: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', clientes: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M22 21c0-3-1-5-4-6', gestaoclick: 'M4 5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3', ajustes: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5'};
 const icone = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`;
 const saldo = p => `<span class="etq ${!p.estoque ? 'ru' : p.estoque <= p.minimo ? 'av' : 'ok'}">${!p.estoque ? 'Zerado' : p.estoque + ' un.' + (p.estoque <= p.minimo ? ' · repor' : '')}</span>`;
 const zap = (c, texto) => c.telefone ? `<a class="bt" target="_blank" rel="noopener" href="https://wa.me/${exemplo ? '' : esc(c.telefone)}?text=${encodeURIComponent(texto)}">Chamar</a>` : '';
@@ -148,6 +148,16 @@ const desenhar = {
     await listarConversas(); if (aberta) await abrirConversa(aberta);
   },
 
+  async gestaoclick() {
+    const c = await api('ajustes'), ligado = c.gc_token_ok && c.gc_segredo_ok;
+    $('#tela').innerHTML = topo('GestãoClick', ligado ? '<button id="chaves">Trocar chaves</button><button class="r" id="desligar">Desligar</button>' : '') +
+      `<p><span class="etq ok">Somente leitura</span> Esta tela só consulta. Nada é alterado no GestãoClick nem copiado para o estoque daqui.</p><div id="gc"></div>`;
+    if (!ligado) return chavesGC(c);
+    $('#chaves').onclick = () => chavesGC(c);
+    $('#desligar').onclick = () => confirmar('Desligar a leitura? As chaves são apagadas deste sistema. No GestãoClick nada muda.', 'Desligar', () => api('gestaoclick/desligar', {}));
+    await lerGC('produtos', 1);
+  },
+
   async ajustes() {
     const c = await api('ajustes');
     const area = (t, n, ex) => `<label class="t">${t}<textarea name="${n}" rows="2" placeholder="${ex}">${esc(c[n])}</textarea></label>`;
@@ -260,6 +270,34 @@ function grafico(alvo, p) {
     <details><summary>Ver em tabela</summary>${tabela('<th>Mês</th><th class="n">Novos</th>', d.map(x => `<tr><td>${mesCurto(x.mes)}</td><td class="n">${x.dica}</td></tr>`))}</details><small>Estimativa pela tendência dos últimos 6 meses. Não considera sazonalidade nem campanhas.</small>`;
   const dica = $('.dica', alvo), g = $('.graf', alvo);
   $$('[data-i]', alvo).forEach(b => { b.onpointerenter = () => { const x = d[b.dataset.i], k = g.clientWidth / L; dica.textContent = `${mesCurto(x.mes)}: ${x.dica}`; dica.hidden = false; const m = dica.offsetWidth / 2; dica.style.left = Math.min(g.clientWidth - m, Math.max(m, (34 + w * (+b.dataset.i + .5)) * k)) + 'px'; dica.style.top = y(x.v) * k - 14 + 'px'; }; b.onpointerleave = () => dica.hidden = true; });
+}
+
+// ---------------------------------------------------------------- GestãoClick (só leitura)
+function chavesGC(c) {
+  $('#gc').innerHTML = `<form class="cartao" style="max-width:720px"><h2>Ligar a leitura</h2>${exemplo ? '<p class="faixa">Esta é a demonstração. Não digite chaves reais aqui; use o sistema instalado.</p>' : ''}<ol><li>No GestãoClick, abra <b>Meus aplicativos</b>, <b>API</b>, <b>Credenciais</b>.</li><li>Clique em <b>Nova chave</b> e dê o nome "Leitura". Se puder, use um usuário com permissão só para visualizar.</li><li>Copie os dois códigos e cole abaixo. O segundo aparece uma vez só.</li></ol>
+    <div class="campos">${campo('Access Token', 'gc_token', '', 'type="password" autocomplete="off" required')}${campo('Secret Access Token', 'gc_segredo', '', 'type="password" autocomplete="off" required')}${campo('Endereço da API (confira na Documentação do GestãoClick)', 'gc_endereco', c.gc_endereco, 'required', 't')}</div><p class="erro" role="alert"></p><button class="p">Salvar e testar</button></form>`;
+  const f = $('#gc form');
+  f.onsubmit = async e => {
+    e.preventDefault(); const b = $('button', f); b.disabled = true; $('.erro', f).textContent = '';
+    try { await api('ajustes', Object.fromEntries(new FormData(f))); await api('gestaoclick/produtos'); await ir('gestaoclick'); }
+    catch (x) { $('.erro', f).textContent = x.message; b.disabled = false; }
+  };
+}
+async function lerGC(recurso, pagina) {
+  const nomes = {produtos: 'Produtos', clientes: 'Clientes', vendas: 'Vendas'}, v = x => x === null ? '' : rs(x * 100), t = x => `<td>${esc(x)}</td>`, n = x => `<td class="n">${x}</td>`;
+  const dia = d => /^\d{4}-\d\d-\d\d/.test(d) ? data(d) : d;
+  const cab = {produtos: '<th>Código</th><th>Produto</th><th>Grupo</th><th class="n">Custo</th><th class="n">Preço</th><th class="n">Estoque</th><th class="n">Fotos</th>', clientes: '<th>Cliente</th><th>Telefone</th><th>Cidade</th>', vendas: '<th>Nº</th><th>Cliente</th><th>Data</th><th>Situação</th><th class="n">Total</th>'};
+  const linha = {produtos: i => t(i.codigo) + t(i.nome) + t(i.grupo) + n(v(i.custo)) + n(v(i.preco)) + n(i.estoque === null ? '' : i.estoque.toLocaleString('pt-BR')) + n(i.fotos), clientes: i => t(i.nome) + t(i.telefone) + t(i.cidade), vendas: i => t(i.codigo) + t(i.cliente) + t(dia(i.data)) + t(i.situacao) + n(v(i.total))};
+  const abas = `<div class="topo"><div class="seg">${Object.entries(nomes).map(([k, x]) => `<button data-gc="${k}" aria-pressed="${k === recurso}">${x}</button>`).join('')}</div>`;
+  const ligar = () => $$('[data-gc]').forEach(b => b.onclick = () => lerGC(b.dataset.gc, 1));
+  $('#gc').innerHTML = abas + '</div><div class="cartao" role="status">Consultando o GestãoClick…</div>'; ligar();
+  let r; try { r = await api(`gestaoclick/${recurso}?pagina=${pagina}`); } catch (e) { if ($('#gc')) { $('#gc').innerHTML = abas + `</div><div class="cartao"><p class="erro" role="alert">${esc(e.message)}</p><button id="denovo">Tentar de novo</button></div>`; ligar(); $('#denovo').onclick = () => lerGC(recurso, pagina); } return; }
+  if (!$('#gc') || $('[data-gc][aria-pressed=true]').dataset.gc !== recurso) return;
+  $('#gc').innerHTML = abas + `<span class="f">${r.total === null ? '' : `${r.total.toLocaleString('pt-BR')} registros · `}página ${r.pagina}</span></div><div class="cartao"><input type="search" id="gcf" placeholder="Filtrar nesta página" aria-label="Filtrar nesta página" style="margin-bottom:12px"><div id="gct"></div>
+    <div class="acoes" style="margin-top:14px"><button id="ant" ${pagina < 2 ? 'disabled' : ''}>Anterior</button><button id="prox" ${r.tem_mais ? '' : 'disabled'}>Próxima</button></div></div>
+    <details class="cartao"><summary>Campos que o GestãoClick enviou</summary><p class="f">Só os nomes, sem dados de clientes. Serve para conferir se a leitura está completa.</p><p style="overflow-wrap:anywhere">${esc(r.campos.join(', '))}</p></details>`;
+  const pintar = () => { const q = $('#gcf').value.toLowerCase(); $('#gct').innerHTML = tabela(cab[recurso], r.itens.filter(i => Object.values(i).join(' ').toLowerCase().includes(q)).map(i => `<tr>${linha[recurso](i)}</tr>`), 'Nenhum registro.'); };
+  ligar(); pintar(); $('#gcf').oninput = pintar; $('#ant').onclick = () => lerGC(recurso, pagina - 1); $('#prox').onclick = () => lerGC(recurso, pagina + 1);
 }
 
 // ---------------------------------------------------------------- conversas

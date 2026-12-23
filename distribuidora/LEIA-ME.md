@@ -32,6 +32,17 @@ Depois acesse `http://IP-DO-COMPUTADOR:8000`. Use só em rede de confiança: sem
 - Passa para uma pessoa quando o cliente digita ATENDENTE ou pergunta algo sem resposta nos Ajustes.
 - Entende só texto, uma peça por vez. Não usa inteligência artificial paga.
 
+## Ler o GestãoClick
+
+A tela **GestãoClick** mostra produtos, clientes e vendas da sua conta. É somente leitura: não altera nada lá e não copia
+nada para o estoque daqui.
+
+1. É preciso ter a API do GestãoClick, que segundo a ajuda oficial é contratada à parte. Confirme o valor com o suporte.
+2. No GestãoClick: Meus aplicativos, API, Credenciais, Nova chave. Se puder, use um usuário só com permissão de visualizar.
+3. No sistema, abra **GestãoClick**, cole as duas chaves e clique em **Salvar e testar**.
+
+As chaves ficam guardadas neste computador, na pasta `dados`. Para cortar o acesso, revogue a chave no GestãoClick.
+
 ## Ligar ao WhatsApp
 
 O sistema usa a API oficial da Meta. É preciso que ele esteja na internet, com endereço `https://`, ligado o tempo todo.
@@ -71,7 +82,7 @@ A senha inicial fica em `dados/senha-inicial.txt`.
 ## Cópia de segurança e dados pessoais
 
 - Tudo fica na pasta `dados`. O sistema guarda ali uma cópia do banco por dia, das últimas 7 aberturas em dias diferentes.
-- Baixe a cópia completa em **Ajustes** toda semana e guarde fora do computador. Ela contém dados de clientes e as chaves do WhatsApp.
+- Baixe a cópia completa em **Ajustes** toda semana e guarde fora do computador. Ela contém dados de clientes e as chaves do WhatsApp e do GestãoClick.
 - Para restaurar: feche o sistema e extraia o arquivo dentro da pasta `dados`.
 - Excluir um cliente apaga os dados e as conversas dele. Cópias antigas ainda os contêm.
 

@@ -63,6 +63,7 @@ PADROES = {
     "empresa": "Fortte Distribuidora", "cor": "#1537c4", "meta": "0", "horario": "", "endereco": "", "entrega": "",
     "pagamento": "", "garantia": "", "wa_token": "", "wa_numero_id": "",
     "wa_verificacao": "", "wa_segredo": "", "wa_versao": "v24.0", "wa_limite": "1000",
+    "gc_endereco": "https://api.gestaoclick.com", "gc_token": "", "gc_segredo": "",
 }
 
 

@@ -42,7 +42,7 @@ def dados():
             o["itens"] = banco.linhas(con.execute("SELECT produto_id, nome, qtd, preco FROM itens WHERE pedido_id = ?", (o["id"],)))
         for c in d["conversas"]:
             c["estado"] = json.loads(c["estado"])
-        d["config"] = {k: v for k, v in banco.config(con).items() if k in banco.PADROES and k not in ("wa_token", "wa_segredo")}
+        d["config"] = {k: v for k, v in banco.config(con).items() if k in banco.PADROES and k not in ("wa_token", "wa_segredo", "gc_token", "gc_segredo")}
         d["gerado"], d["logo"] = banco.agora().replace(" ", "T"), ""
         con.close()
         nomes = {f"{i:024x}.jpg": p[-1] for i, p in enumerate(carregar.PRODUTOS, 1)}

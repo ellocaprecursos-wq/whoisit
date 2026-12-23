@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import app  # noqa: E402
 import banco  # noqa: E402
+import gestaoclick  # noqa: E402
 import previsao  # noqa: E402
 import robo  # noqa: E402
 import whatsapp  # noqa: E402
@@ -333,6 +334,66 @@ class WhatsApp(Base):
             s, r, _ = self.http("POST", "/api/conversas/1/responder", {"texto": "olá"})
         self.assertEqual((s, r["erro"]), (400, "fora da janela"))
         self.assertIn("falhou", self.con.execute("SELECT status FROM mensagens ORDER BY id DESC").fetchone()[0])
+
+
+class GestaoClick(Base):
+    def setUp(self):
+        super().setUp()
+        self.entrar()
+        self.urls, self.resposta = [], {}
+        gestaoclick.ultima[0] = -9
+
+        def falso(url, cab):
+            self.urls.append((url, cab))
+            if isinstance(self.resposta, Exception):
+                raise self.resposta
+            return json.dumps(self.resposta).encode()
+        p = mock.patch.object(gestaoclick, "buscar_url", falso)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ligar(self):
+        return self.http("POST", "/api/ajustes", {"gc_token": "AAA", "gc_segredo": "BBB"})[0]
+
+    def test_le_sem_gravar(self):
+        self.assertEqual(self.http("GET", "/api/gestaoclick/produtos")[0], 400)
+        self.assertEqual(self.urls, [])
+        self.ligar()
+        self.resposta = {"meta": {"total_registros": 150, "total_paginas": 2}, "data": [
+            {"nome": "Tela A12", "codigo_interno": "T1", "valor_venda": "99.90", "valor_custo": "60", "estoque": "7", "fotos": ["u"]},
+            {"Produto": {"nome": "Flex", "estoque": None}}]}
+        antes = "".join(self.con.iterdump())
+        s, r, _ = self.http("GET", "/api/gestaoclick/produtos")
+        self.assertEqual(s, 200)
+        self.assertEqual((r["itens"][0]["preco"], r["itens"][0]["estoque"], r["itens"][0]["fotos"]), (99.9, 7, 1))
+        self.assertEqual((r["itens"][1]["nome"], r["itens"][1]["estoque"]), ("Flex", None))
+        self.assertEqual((r["total"], r["tem_mais"]), (150, True))
+        self.assertEqual("".join(self.con.iterdump()), antes)
+        self.assertEqual(self.urls[0][0], "https://api.gestaoclick.com/produtos?pagina=1")
+        self.assertEqual(self.urls[0][1]["secret-access-token"], "BBB")
+
+    def test_so_get_e_sem_desvio(self):
+        for metodo, caminho in (("POST", "produtos"), ("GET", "usuarios"), ("DELETE", "produtos")):
+            self.assertEqual(self.http(metodo, f"/api/gestaoclick/{caminho}", {})[0], 404)
+        self.assertIsNone(gestaoclick.SemDesvio().redirect_request(None, None, 302, "", {}, "https://outro.com"))
+
+    def test_erros_e_formatos(self):
+        self.ligar()
+        for codigo, trecho in ((401, "chaves"), (402, "contratada"), (429, "Limite"), (500, "500")):
+            self.resposta = gestaoclick.urllib.error.HTTPError("u", codigo, "x", {}, None)
+            self.assertIn(trecho, self.http("GET", "/api/gestaoclick/vendas")[1]["erro"])
+        self.resposta = ["estranho"]
+        self.assertEqual(self.http("GET", "/api/gestaoclick/clientes")[0], 400)
+        self.resposta = {"data": [{"nome": "Ana", "enderecos": [{"endereco": {"nome_cidade": "Osasco"}}]}, {"nome": "B", "enderecos": [None]}]}
+        self.assertEqual([i["cidade"] for i in self.http("GET", "/api/gestaoclick/clientes")[1]["itens"]], ["Osasco", ""])
+
+    def test_chaves_protegidas(self):
+        self.ligar()
+        self.assertNotIn("AAA", json.dumps(self.http("GET", "/api/ajustes")[1]))
+        self.assertEqual(self.http("POST", "/api/ajustes", {"gc_endereco": "http://api.gestaoclick.com"})[0], 400)
+        self.assertEqual(self.http("POST", "/api/ajustes", {"gc_endereco": "https://outro.com"})[0], 400)
+        self.http("POST", "/api/gestaoclick/desligar", {})
+        self.assertFalse(self.http("GET", "/api/ajustes")[1]["gc_token_ok"])
 
 
 class Projecao(Base):

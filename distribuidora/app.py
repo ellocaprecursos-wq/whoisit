@@ -23,6 +23,7 @@ from urllib.parse import parse_qs
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import banco
+import gestaoclick
 import previsao
 import robo
 import whatsapp
@@ -30,7 +31,7 @@ from banco import Erro, linhas, transacao, um
 
 ESTATICOS = Path(__file__).parent / "static"
 LIMITE_CORPO = 6_000_000
-SECRETOS = ("wa_token", "wa_segredo")
+SECRETOS = ("wa_token", "wa_segredo", "gc_token", "gc_segredo")
 CAMPOS_CSV = ("codigo", "nome", "categoria", "marca", "modelos", "qualidade", "custo", "preco", "preco_atacado",
               "qtd_atacado", "estoque", "minimo", "local")
 DINHEIRO = ("custo", "preco", "preco_atacado")
@@ -428,6 +429,12 @@ def gravar_ajustes(con, p):
         raise Erro("O ID do número tem só dígitos.")
     if "cor" in d and not re.fullmatch(r"#[0-9a-f]{6}", str(d["cor"])):
         raise Erro("Cor inválida.")
+    if "gc_endereco" in d:
+        if not gestaoclick.endereco_ok(str(d["gc_endereco"]).strip()):
+            raise Erro("O endereço da API precisa começar com https://")
+        # Trocar o endereço exige digitar as chaves de novo, para não mandá-las a outro lugar.
+        if str(d["gc_endereco"]).strip() != banco.config(con)["gc_endereco"] and not (d.get("gc_token") and d.get("gc_segredo")):
+            raise Erro("Ao mudar o endereço, digite as duas chaves de novo.")
     if "wa_limite" in d:
         banco.inteiro(d["wa_limite"], "Limite de mensagens")
     if "meta" in d:         # guardada em centavos
@@ -436,6 +443,16 @@ def gravar_ajustes(con, p):
         for k in banco.PADROES:
             if k in d and not (k in SECRETOS and not d[k]):
                 banco.gravar_config(con, k, str(d[k]).strip()[:2000])
+
+
+@rota("GET", r"/api/gestaoclick/(produtos|clientes|vendas)")
+def ler_gestaoclick(con, p, recurso):
+    return gestaoclick.ler(banco.config(con), recurso, banco.inteiro(p.busca.get("pagina", 1), "Página", 1))
+
+
+@rota("POST", r"/api/gestaoclick/desligar")
+def desligar_gestaoclick(con, p):
+    con.execute("DELETE FROM config WHERE chave IN ('gc_token', 'gc_segredo')")
 
 
 @rota("GET", r"/api/copia\.zip")

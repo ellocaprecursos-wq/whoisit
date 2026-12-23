@@ -211,7 +211,8 @@ const ROTAS = [
   ['conversas/(\\d+)', (d, id) => { achar('conversas', id).nao_lidas = 0; return D.mensagens.filter(m => m.conversa_id == id); }],
   ['conversas/(\\d+)/modo', (d, id) => { achar('conversas', id).modo = d.modo; }],
   ['conversas/(\\d+)/responder', (d, id) => { const c = achar('conversas', id), p = d.produto_id && achar('produtos', d.produto_id); let t = d.texto.trim(); if (p) t = ficha(p) + (t ? '\n\n' + t : ''); if (!t) falha('Escreva uma mensagem.'); c.modo = 'humano'; guardar(c, 'humano', t, p ? p.foto : ''); }],
-  ['ajustes', d => { if (!d) return {...D.config, exemplo: true, logo: !!D.logo}; if ('meta' in d) d.meta = centavos(d.meta); for (const k in D.config) if (k in d && !k.startsWith('wa_')) D.config[k] = d[k]; }],
+  ['gestaoclick/.*', () => falha('A leitura funciona só no sistema instalado.')],
+  ['ajustes', d => { if (d?.gc_token) falha('Esta é a demonstração. A leitura do GestãoClick funciona só no sistema instalado.'); if (!d) return {...D.config, exemplo: true, logo: !!D.logo}; if ('meta' in d) d.meta = centavos(d.meta); for (const k in D.config) if (k in d && !k.startsWith('wa_')) D.config[k] = d[k]; }],
   ['logo', d => { D.logo = d.imagem; $loja('#l-logo').src = d.imagem; $loja('#l-logo').hidden = false; }],
   ['senha', () => falha('A troca de senha funciona no sistema instalado.')],
 ].map(([r, f]) => [new RegExp(`^/api/${r}$`), f]);
